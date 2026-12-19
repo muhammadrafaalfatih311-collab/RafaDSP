@@ -16,7 +16,7 @@ A normal Android app cannot install a system-wide equalizer. `DynamicsProcessing
 
 ## Build
 
-Open in Android Studio with Android SDK 35, NDK, CMake, and JDK 17 installed. Gradle resolves Oboe through Prefab. Build the `app` target. Start the app and tap **Start test audio**. The test-tone output is for exercising the processing chain, not a production player.
+Open in Android Studio with Android SDK 35, NDK, CMake, and JDK 17 installed (select JDK 17 in **Settings > Build Tools > Gradle > Gradle JDK**). Run `./gradlew :app:assembleDebug` or sync the project in Android Studio. Gradle resolves Oboe through Prefab. Start the app and tap **Start test audio**. The test-tone output is for exercising the processing chain, not a production player.
 
 ## Real-time notes
 
