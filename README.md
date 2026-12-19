@@ -1,32 +1,35 @@
 # RAFA DSP ENGINE
 
-Android audio processor starter using Kotlin, Jetpack Compose, C++17, JNI, and Oboe.
-
-## Platform scope
-
-A normal Android app cannot install a system-wide equalizer. `DynamicsProcessing` (API 28+) can attach to an audio session that the app owns or can access; Oboe processes streams owned by this app. System-wide processing requires OEM/audio-policy integration or privileged system-app access. This project uses Oboe and emits a 1 kHz test tone to demonstrate the native DSP path. Feed player PCM into `DspEngine::process()` to integrate a player; do not treat the demo tone as a system loopback processor.
+Real-time web audio DSP processor rewritten as a React + Vite + TypeScript application using the Web Audio API (`AudioWorkletProcessor` with `ScriptProcessorNode` fallback).
 
 ## Included
 
-- 15 peaking biquad EQ bands at the requested ISO centers.
-- Stereo 3-band LR4 crossover, linked-band compressor controls and GR atomics.
-- Preallocated lookahead limiter ring buffer (up to 5 ms).
-- Oboe low-latency output callback, JNI controls, foreground media playback service.
-- Compose EQ faders, compressor controls and GR meter; built-in preset JSON examples.
+- 15-band peaking biquad equalizer at ISO centers (`25 Hz` to `16 kHz`, Q `1.0`, `-15` to `+15 dB`) with combined frequency response curve.
+- Stereo 3-band Linkwitz-Riley 4th-order (LR4) crossover (`120 Hz` and `4 kHz`).
+- Linked-band stereo 3-band compressor (`Low`, `Mid`, `High`) with per-band threshold (`-48` to `0 dB`) and ratio (`1:1` to `10:1`) controls, fixed attack (`10 ms`), release (`100 ms`), and makeup (`0 dB`).
+- Lookahead peak limiter ring buffer (`3 ms` lookahead, `100 ms` release, adjustable ceiling `-6.0` to `-0.1 dBFS`).
+- Live 3-band gain reduction meter (`0` to `24 dB`, polled every `33 ms`).
+- Built-in JSON presets: `Flat`, `Bass Boost`, `Vocal`, `Live PA`, and `Mastering`.
+- `1 kHz` test-tone oscillator (`-14 dBFS`) routed through the real-time DSP chain.
 
-## Build
+## Development
 
-Open in Android Studio with Android SDK 35, NDK, CMake, and JDK 17 installed (select JDK 17 in **Settings > Build Tools > Gradle > Gradle JDK**). Run `./gradlew :app:assembleDebug` or sync the project in Android Studio. Gradle resolves Oboe through Prefab. Start the app and tap **Start test audio**. The test-tone output is for exercising the processing chain, not a production player.
+```bash
+npm install
+npm run dev
+```
 
-## Real-time notes
+Open the app on port `3000`, select a preset or adjust the EQ/compressor/limiter controls, and click **Start test audio** to audition the processing chain.
 
-The audio callback must not allocate, lock, log, access files, or call JNI. Control values are atomics; GR is polled on the UI side. EQ coefficients are updated per callback with block-rate smoothing in this starter. For production, use a measured crossfade/state-transfer strategy for coefficient changes and validate stability under rapid automation. The limiter constrains sample peaks; true-peak limiting needs oversampling and separate validation.
+## Build & Type Check
 
-## Validation before release
+```bash
+npm run lint
+npm run build
+```
 
-- Sweep and measure LR4 summed response at multiple sample rates; target crossover deviation <= +/-0.1 dB.
-- Test limiter with impulses, over-ceiling sines, bursts, and multitone; verify no output sample exceeds the configured ceiling.
-- Measure end-to-end latency by loopback impulse. Report backend latency separately from the limiter lookahead.
-- Test 44.1/48/96 kHz, route changes, stream errors, start/stop, and xrun counts on physical devices.
+## Notes
 
-This repository is a starter implementation, not a claim of certified brickwall/true-peak performance or universal device compatibility.
+- Audio runs in the browser via `public/rafa-dsp-processor.js` (`AudioWorkletProcessor`) and falls back to `ScriptProcessorNode` if AudioWorklet loading is unavailable.
+- This project demonstrates the app-owned DSP processing chain using a built-in `1 kHz` test tone rather than system-wide audio loopback.
+- Limiter lookahead changes take effect when restarting playback, matching the original engine behavior.
