@@ -27,7 +27,18 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: 4. Cek Kesalahan Proyek (Lint & Unit Test)
-        run: ./gradlew lintDebug testDebugUnitTest --stacktrace
+        run: ./gradlew lintDebug testDebugUnitTest --continue --stacktrace
+  
+      - name: 5. Upload Laporan Lint (Jika Cek Gagal)
+          if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+        name: laporan-lint-dan-test
+      path: |
+      **/build/reports/lint-results-*.html
+      **/build/reports/lint-results-*.xml
+      **/build/reports/tests/testDebugUnitTest/
+    if-no-files-found: warn
 
       - name: 5. Upload Laporan Lint (Jika Cek Gagal)
         if: failure()
