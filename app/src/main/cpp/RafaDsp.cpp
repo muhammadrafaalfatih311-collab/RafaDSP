@@ -80,7 +80,7 @@ bool DspEngine::start() {
         ->setDataCallback(this)
         ->setErrorCallback(this);
     const auto result = builder.openStream(stream_);
-    if (result != oboe::Result:: OK || !stream_) return false;
+    if (result != oboe::Result::OK || !stream_) return false;
     sampleRate_ = static_cast<float>(stream_->getSampleRate());
     configure(sampleRate_);
     const auto startResult = stream_->requestStart();
@@ -116,10 +116,10 @@ void DspEngine::setComp(int band, float threshold, float ratio, float attackMs,
     makeup_[band].store(std::clamp(makeupDb, -12.f, 12.f));
 }
 void DspEngine::setLimiter(float ceiling, float release, float lookahead) noexcept {
-    ceilingDb_.store(std::clamp(ceiling, -6.f, -.1f));
-    limiterReleaseMs_.store(std::clamp(release, 10.f, 1000.f));
-    lookaheadMs_.store(std::clamp(lookahead, 1.f, 5.f));
-    if (stream_) configure(static_cast<float>(stream_->getSampleRate()));
+    ceilingDb_.store(std::clamp(ceiling, -6.f, -.1f), std::memory_order_relaxed);
+    limiterReleaseMs_.store(std::clamp(release, 10.f, 1000.f), std::memory_order_relaxed);
+    // Lookahead changes take effect after stream restart to avoid changing delay while audio is live.
+    lookaheadMs_.store(std::clamp(lookahead, 1.f, 5.f), std::memory_order_relaxed);
 }
 std::array<float, 3> DspEngine::getGr() const noexcept {
     return {comp_[0].grDb.load(std::memory_order_relaxed),
@@ -167,7 +167,6 @@ float DspEngine::processFrame(float left, float right, float* outL, float* outR)
 }
 oboe::DataCallbackResult DspEngine::onAudioReady(oboe::AudioStream*, void* audioData, int32_t frames) {
     auto* out = static_cast<float*>(audioData);
-    // Block-rate coefficient smoothing keeps slider control off the JNI/audio-sample path.
     for (int b = 0; b < kBands; ++b) {
         smoothEq_[b] += .15f * (targetEq_[b].load(std::memory_order_relaxed) - smoothEq_[b]);
         for (auto& channel : ch_) channel.eq[b].peaking(sampleRate_, kEqHz[b], 1.f, smoothEq_[b]);

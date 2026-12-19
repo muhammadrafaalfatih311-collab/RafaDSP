@@ -24,7 +24,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { MaterialTheme { RafaScreen(::startDsp, ::stopDsp) } }
     }
-
     private fun startDsp() {
         val intent = Intent(this, DspService::class.java)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
@@ -37,10 +36,10 @@ private fun RafaScreen(start: () -> Unit, stop: () -> Unit) {
     val gains = remember { mutableStateListOf<Float>().apply { repeat(15) { add(0f) } } }
     var gr by remember { mutableStateOf(floatArrayOf(0f, 0f, 0f)) }
     var selectedPreset by remember { mutableStateOf("Flat") }
+    var ceiling by remember { mutableFloatStateOf(-1f) }
     LaunchedEffect(Unit) {
         while (true) {
-            gr = runCatching { DspController.nativeReadGainReduction() }
-                .getOrDefault(floatArrayOf(0f, 0f, 0f))
+            gr = DspController.nativeReadGainReduction()
             delay(33)
         }
     }
@@ -100,6 +99,13 @@ private fun RafaScreen(start: () -> Unit, stop: () -> Unit) {
                 }
             }
         }
+        Text("Limiter ceiling: %.1f dBFS".format(ceiling))
+        Slider(value = ceiling, onValueChange = {
+            ceiling = it
+            DspController.nativeSetLimiter(ceiling, 100f, 3f)
+        }, valueRange = -6f..-.1f)
+        Text("Lookahead is 3 ms for the current stream; restart playback to apply a changed lookahead.",
+            style = MaterialTheme.typography.bodySmall)
         Text("Gain reduction (dB)")
         GrMeter(gr, Modifier.fillMaxWidth().height(50.dp))
     }
@@ -113,8 +119,8 @@ private fun EqCurve(gains: List<Float>, modifier: Modifier = Modifier) {
         val center = size.height / 2f
         drawLine(Color.Gray, Offset(0f, center), Offset(size.width, center), 1.dp.toPx())
         val points = gains.mapIndexed { i, gain ->
-            val x = i.toFloat() / (gains.size - 1) * size.width
-            Offset(x, center - gain.coerceIn(-15f, 15f) / 15f * center * .85f)
+            Offset(i.toFloat() / (gains.size - 1) * size.width,
+                center - gain.coerceIn(-15f, 15f) / 15f * center * .85f)
         }
         points.zipWithNext().forEach { (a, b) -> drawLine(Color.Cyan, a, b, 3.dp.toPx()) }
         points.forEach { drawCircle(Color.Cyan, 4.dp.toPx(), it) }
@@ -124,14 +130,12 @@ private fun EqCurve(gains: List<Float>, modifier: Modifier = Modifier) {
 @Composable
 private fun GrMeter(gr: FloatArray, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val labels = gr.take(3)
         val gap = size.width / 3f
-        labels.forEachIndexed { i, reduction ->
-            val db = abs(reduction).coerceIn(0f, 24f)
-            val barHeight = size.height * db / 24f
+        gr.take(3).forEachIndexed { i, reduction ->
+            val height = size.height * abs(reduction).coerceIn(0f, 24f) / 24f
             val left = i * gap + 8.dp.toPx()
-            drawRect(Color(0xFF39C879), Offset(left, size.height - barHeight),
-                androidx.compose.ui.geometry.Size(gap - 16.dp.toPx(), barHeight))
+            drawRect(Color(0xFF39C879), Offset(left, size.height - height),
+                androidx.compose.ui.geometry.Size(gap - 16.dp.toPx(), height))
         }
     }
 }
