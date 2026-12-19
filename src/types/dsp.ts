@@ -10,7 +10,26 @@ export const EQ_LABELS: readonly string[] = [
   '1k', '1.6k', '2.5k', '4k', '6.3k', '10k', '16k',
 ];
 
+export const EQ_BAND_COLORS: readonly string[] = [
+  '#ff4d6d', // 25 Hz
+  '#ff6b4a', // 40 Hz
+  '#ff8c3b', // 63 Hz
+  '#ffb020', // 100 Hz
+  '#facc15', // 160 Hz
+  '#a3e635', // 250 Hz
+  '#4ade80', // 400 Hz
+  '#10b981', // 630 Hz
+  '#2dd4bf', // 1k Hz
+  '#22d3ee', // 1.6k Hz
+  '#38bdf8', // 2.5k Hz
+  '#60a5fa', // 4k Hz
+  '#818cf8', // 6.3k Hz
+  '#a855f7', // 10k Hz
+  '#f472b6', // 16k Hz
+];
+
 export const COMP_BAND_LABELS = ['Low', 'Mid', 'High'] as const;
+export const COMP_BAND_COLORS = ['#ff6b4a', '#2dd4bf', '#a855f7'] as const;
 export type CompBandIndex = 0 | 1 | 2;
 
 export const CROSSOVER_HZ: readonly [number, number] = [120, 4000];
@@ -33,6 +52,24 @@ export const LIMITER_DEFAULT_RELEASE_MS = 100;
 export const LIMITER_DEFAULT_LOOKAHEAD_MS = 3;
 
 export const GR_METER_MAX_DB = 24;
+export const VU_MIN_DB = -48;
+export const VU_MAX_DB = 0;
+
+export interface OutputMeters {
+  rmsDbL: number;
+  rmsDbR: number;
+  peakDbL: number;
+  peakDbR: number;
+  limiterGrDb: number;
+}
+
+export const SILENT_OUTPUT_METERS: OutputMeters = {
+  rmsDbL: VU_MIN_DB,
+  rmsDbR: VU_MIN_DB,
+  peakDbL: VU_MIN_DB,
+  peakDbR: VU_MIN_DB,
+  limiterGrDb: 0,
+};
 
 export interface CompBandParams {
   thresholdDb: number;

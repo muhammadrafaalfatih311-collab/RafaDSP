@@ -10,9 +10,9 @@ import {
   type DspPreset,
 } from '../types/dsp';
 
+const bassHoreg: number[] = [9, 10, 8, 5, 1.5, -1.5, -2, -1, 0, 0.5, 1.5, 2, 2.5, 3, 2];
 const flat: number[] = Array(EQ_BANDS).fill(0);
-const bass: number[] = [5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-const vocal: number[] = [0, 0, 0, 0, 0, -1, -1, 0, 2, 3, 2, 1, 0, 0, 0];
+const clarity: number[] = [-1, -1, -0.5, 0, -1, -2, -1.5, 0, 1.5, 2.5, 3.5, 4, 4.5, 5, 4.5];
 
 function encodePreset(name: string, gains: number[]): string {
   const payload: DspPreset = {
@@ -27,11 +27,9 @@ function encodePreset(name: string, gains: number[]): string {
 }
 
 export const BUILT_IN_PRESET_JSON: Record<string, string> = {
-  Flat: encodePreset('Flat', flat),
-  'Bass Boost': encodePreset('Bass Boost', bass),
-  Vocal: encodePreset('Vocal', vocal),
-  'Live PA': encodePreset('Live PA', flat),
-  Mastering: encodePreset('Mastering', flat),
+  'BASS HOREG': encodePreset('BASS HOREG', bassHoreg),
+  FLAT: encodePreset('FLAT', flat),
+  CLARITY: encodePreset('CLARITY', clarity),
 };
 
 export const PRESET_NAMES = Object.keys(BUILT_IN_PRESET_JSON);

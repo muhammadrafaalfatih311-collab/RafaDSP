@@ -168,6 +168,13 @@ export class RafaDspEngine {
   private tonePhase = 0;
   private readonly bandL = new Float32Array(3);
   private readonly bandR = new Float32Array(3);
+  private lastRmsL = 0;
+  private lastRmsR = 0;
+  private lastPeakL = 0;
+  private lastPeakR = 0;
+  private lastLimGrDb = 0;
+  private bypassed = false;
+  private wetMix = 1;
 
   constructor(sampleRate = 48000) {
     this.sampleRate = sampleRate;
@@ -228,8 +235,26 @@ export class RafaDspEngine {
     this.lookaheadMs = clamp(lookaheadMs, 1, 5);
   }
 
+  setBypass(bypassed: boolean): void {
+    this.bypassed = bypassed;
+  }
+
+  isBypassed(): boolean {
+    return this.bypassed;
+  }
+
   getGr(): [number, number, number] {
     return [this.comp[0].grDb, this.comp[1].grDb, this.comp[2].grDb];
+  }
+
+  getOutputLevels(): { rmsL: number; rmsR: number; peakL: number; peakR: number; limGrDb: number } {
+    return {
+      rmsL: this.lastRmsL,
+      rmsR: this.lastRmsR,
+      peakL: this.lastPeakL,
+      peakR: this.lastPeakR,
+      limGrDb: this.lastLimGrDb,
+    };
   }
 
   processBlock(outL: Float32Array, outR: Float32Array): void {
@@ -247,6 +272,13 @@ export class RafaDspEngine {
     const ceiling = Math.pow(10, this.ceilingDb / 20);
     const rel = Math.max(10, this.limiterReleaseMs);
     const relCoeff = Math.exp(-1 / (0.001 * rel * this.sampleRate));
+    const mixTarget = this.bypassed ? 0 : 1;
+    const mixCoeff = Math.exp(-1 / (0.008 * this.sampleRate));
+
+    let sumSqL = 0;
+    let sumSqR = 0;
+    let blockPeakL = 0;
+    let blockPeakR = 0;
 
     for (let i = 0; i < frames; i++) {
       const input = 0.2 * Math.sin(this.tonePhase);
@@ -305,10 +337,29 @@ export class RafaDspEngine {
       }
 
       const read = (this.writeFrame - this.lookaheadFrames + DELAY_SIZE) % DELAY_SIZE;
-      outL[i] = this.delayL[read] * this.limiterGain;
-      outR[i] = this.delayR[read] * this.limiterGain;
+      const wetL = this.delayL[read] * this.limiterGain;
+      const wetR = this.delayR[read] * this.limiterGain;
+      this.wetMix = mixCoeff * this.wetMix + (1 - mixCoeff) * mixTarget;
+      const dryMix = 1 - this.wetMix;
+      const sampleL = wetL * this.wetMix + input * dryMix;
+      const sampleR = wetR * this.wetMix + input * dryMix;
+      outL[i] = sampleL;
+      outR[i] = sampleR;
+      sumSqL += sampleL * sampleL;
+      sumSqR += sampleR * sampleR;
+      const absL = Math.abs(sampleL);
+      const absR = Math.abs(sampleR);
+      if (absL > blockPeakL) blockPeakL = absL;
+      if (absR > blockPeakR) blockPeakR = absR;
       this.writeFrame = (this.writeFrame + 1) % DELAY_SIZE;
     }
+
+    const safeFrames = Math.max(1, frames);
+    this.lastRmsL = Math.sqrt(sumSqL / safeFrames);
+    this.lastRmsR = Math.sqrt(sumSqR / safeFrames);
+    this.lastPeakL = blockPeakL;
+    this.lastPeakR = blockPeakR;
+    this.lastLimGrDb = 20 * Math.log10(Math.max(this.limiterGain, 1e-8));
   }
 }
 

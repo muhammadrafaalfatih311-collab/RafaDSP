@@ -156,6 +156,13 @@ class RafaDspProcessor extends AudioWorkletProcessor {
     this.bandR = new Float32Array(3);
     this.framesSinceReport = 0;
     this.grReport = [0, 0, 0];
+    this.vuSumSqL = 0;
+    this.vuSumSqR = 0;
+    this.vuPeakL = 0;
+    this.vuPeakR = 0;
+    this.vuReport = { rmsL: 0, rmsR: 0, peakL: 0, peakR: 0, limGrDb: 0 };
+    this.bypassed = false;
+    this.wetMix = 1;
 
     this.configure(this.sr);
 
@@ -178,7 +185,13 @@ class RafaDspProcessor extends AudioWorkletProcessor {
         this.ceilingDb = clamp(msg.ceilingDb, -6, -0.1);
         this.limiterReleaseMs = clamp(msg.releaseMs, 10, 1000);
         this.lookaheadMs = clamp(msg.lookaheadMs, 1, 5);
+      } else if (msg.type === 'setBypass') {
+        this.bypassed = Boolean(msg.bypassed);
       } else if (msg.type === 'init') {
+        if (typeof msg.bypassed === 'boolean') {
+          this.bypassed = msg.bypassed;
+          this.wetMix = msg.bypassed ? 0 : 1;
+        }
         if (Array.isArray(msg.eqGains)) {
           for (let b = 0; b < EQ_BANDS; b++) {
             const val = clamp(Number(msg.eqGains[b] ?? 0), -15, 15);
@@ -239,6 +252,8 @@ class RafaDspProcessor extends AudioWorkletProcessor {
     const ceiling = Math.pow(10, this.ceilingDb / 20);
     const rel = Math.max(10, this.limiterReleaseMs);
     const relCoeff = Math.exp(-1 / (0.001 * rel * this.sr));
+    const mixTarget = this.bypassed ? 0 : 1;
+    const mixCoeff = Math.exp(-1 / (0.008 * this.sr));
 
     for (let i = 0; i < frames; i++) {
       const input = 0.2 * Math.sin(this.tonePhase);
@@ -297,18 +312,40 @@ class RafaDspProcessor extends AudioWorkletProcessor {
       }
 
       const read = (this.writeFrame - this.lookaheadFrames + DELAY_SIZE) % DELAY_SIZE;
-      outL[i] = this.delayL[read] * this.limiterGain;
-      outR[i] = this.delayR[read] * this.limiterGain;
+      const wetL = this.delayL[read] * this.limiterGain;
+      const wetR = this.delayR[read] * this.limiterGain;
+      this.wetMix = mixCoeff * this.wetMix + (1 - mixCoeff) * mixTarget;
+      const dryMix = 1 - this.wetMix;
+      const sampleL = wetL * this.wetMix + input * dryMix;
+      const sampleR = wetR * this.wetMix + input * dryMix;
+      outL[i] = sampleL;
+      outR[i] = sampleR;
+      this.vuSumSqL += sampleL * sampleL;
+      this.vuSumSqR += sampleR * sampleR;
+      const absL = Math.abs(sampleL);
+      const absR = Math.abs(sampleR);
+      if (absL > this.vuPeakL) this.vuPeakL = absL;
+      if (absR > this.vuPeakR) this.vuPeakR = absR;
       this.writeFrame = (this.writeFrame + 1) % DELAY_SIZE;
     }
 
     this.framesSinceReport += frames;
     if (this.framesSinceReport >= Math.floor(this.sr / 30)) {
+      const count = Math.max(1, this.framesSinceReport);
+      this.vuReport.rmsL = Math.sqrt(this.vuSumSqL / count);
+      this.vuReport.rmsR = Math.sqrt(this.vuSumSqR / count);
+      this.vuReport.peakL = this.vuPeakL;
+      this.vuReport.peakR = this.vuPeakR;
+      this.vuReport.limGrDb = 20 * Math.log10(Math.max(this.limiterGain, 1e-8));
       this.framesSinceReport = 0;
+      this.vuSumSqL = 0;
+      this.vuSumSqR = 0;
+      this.vuPeakL = 0;
+      this.vuPeakR = 0;
       this.grReport[0] = this.comp[0].grDb;
       this.grReport[1] = this.comp[1].grDb;
       this.grReport[2] = this.comp[2].grDb;
-      this.port.postMessage({ type: 'gr', gr: this.grReport });
+      this.port.postMessage({ type: 'gr', gr: this.grReport, vu: this.vuReport });
     }
 
     return true;
