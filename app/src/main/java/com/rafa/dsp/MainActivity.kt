@@ -59,7 +59,10 @@ private fun RafaScreen(start: () -> Unit, stop: () -> Unit) {
                         DropdownMenuItem(text = { Text(name) }, onClick = {
                             selectedPreset = name
                             val (_, values) = Presets.decode(Presets.builtInJson.getValue(name))
-                            values.forEachIndexed { i, value -> gains[i] = value; DspController.nativeSetEqBand(i, value) }
+                            values.forEachIndexed { i, value ->
+                                gains[i] = value
+                                DspController.nativeSetEqBand(i, value)
+                            }
                             expanded = false
                         })
                     }
@@ -103,7 +106,7 @@ private fun RafaScreen(start: () -> Unit, stop: () -> Unit) {
         Slider(value = ceiling, onValueChange = {
             ceiling = it
             DspController.nativeSetLimiter(ceiling, 100f, 3f)
-        }, valueRange = -6f..-.1f)
+        }, valueRange = -6f..-0.1f)
         Text("Lookahead is 3 ms for the current stream; restart playback to apply a changed lookahead.",
             style = MaterialTheme.typography.bodySmall)
         Text("Gain reduction (dB)")
