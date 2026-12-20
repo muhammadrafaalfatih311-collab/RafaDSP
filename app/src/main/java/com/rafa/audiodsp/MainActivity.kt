@@ -305,7 +305,16 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                             }
                         }
                     }
-                    Text("10-BAND EQ · -12 dB / +12 dB", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "10-BAND EQ · -12 dB / +12 dB",
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Cyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Row(
                         modifier = if (screenWidth < 330.dp) {
                             Modifier.horizontalScroll(rememberScrollState())
@@ -375,7 +384,14 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                         applyAndSave(profile.copy(preAmpGain = it))
                     }
                 }
-                Text("Output processing capability depends on Android device and vendor audio policy.", color = Color.Gray, fontSize = 10.sp)
+                Text(
+                    "Output processing capability depends on Android device and vendor audio policy.",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color.Gray,
+                    fontSize = 10.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -426,14 +442,23 @@ private fun LiveVisualizerCard(
     onRequestPermission: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().height(110.dp)
+        modifier = Modifier.fillMaxWidth().height(118.dp)
             .background(Color(0xFF0D1117), RoundedCornerShape(16.dp))
             .border(1.dp, Brush.linearGradient(listOf(Cyan.copy(alpha = 0.75f), Purple.copy(alpha = 0.7f))), RoundedCornerShape(16.dp))
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Text("LIVE WAVEFORM · SESSION 0", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "LIVE WAVEFORM · SESSION 0",
+                modifier = Modifier.weight(1f),
+                color = Cyan,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (!permissionGranted) {
                 TextButton(onClick = onRequestPermission, modifier = Modifier.height(26.dp)) {
                     Text("Aktifkan Visualizer", color = Purple, fontSize = 10.sp, maxLines = 1, softWrap = false)
@@ -522,32 +547,71 @@ private fun Header(
             ) { Text(if (masterOn) "DSP ON" else "DSP OFF", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
         }
         Text("●  $deviceName", color = Green, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                "Auto-Switch Profile",
-                modifier = Modifier.weight(1f),
-                color = Color.White,
-                fontSize = 11.sp,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Switch(checked = autoSwitch, onCheckedChange = onAutoSwitch)
-            HeaderAction("Export", Cyan, onExport)
-            HeaderAction("Import", Magenta, onImport)
-            HeaderAction("ⓘ About", Purple, onAbout)
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            if (maxWidth < 330.dp) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            "Auto-Switch Profile",
+                            modifier = Modifier.weight(1f),
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Switch(checked = autoSwitch, onCheckedChange = onAutoSwitch)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        HeaderAction("Export", Cyan, onExport, Modifier.weight(1f))
+                        HeaderAction("Import", Magenta, onImport, Modifier.weight(1f))
+                        HeaderAction("ⓘ About", Purple, onAbout, Modifier.weight(1f))
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        "Auto-Switch Profile",
+                        modifier = Modifier.weight(1f),
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Switch(checked = autoSwitch, onCheckedChange = onAutoSwitch)
+                    HeaderAction("Export", Cyan, onExport)
+                    HeaderAction("Import", Magenta, onImport)
+                    HeaderAction("ⓘ About", Purple, onAbout)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun HeaderAction(label: String, color: Color, onClick: () -> Unit) {
+private fun HeaderAction(
+    label: String,
+    color: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Box(
-        modifier = Modifier.clickable(role = Role.Button, onClick = onClick)
+        modifier = modifier.clickable(role = Role.Button, onClick = onClick)
             .height(48.dp).padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -594,10 +658,10 @@ private fun NeonChoice(label: String, selected: Boolean, modifier: Modifier = Mo
 
 @Composable
 private fun ControlSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, display: String, onChange: (Float) -> Unit) {
-    Column {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = Color.White, fontSize = 12.sp)
-            Text(display, color = Magenta, fontSize = 12.sp)
+            Text(label, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(display, color = Magenta, fontSize = 12.sp, maxLines = 1, softWrap = false)
         }
         Slider(value = value, onValueChange = onChange, valueRange = range)
     }
