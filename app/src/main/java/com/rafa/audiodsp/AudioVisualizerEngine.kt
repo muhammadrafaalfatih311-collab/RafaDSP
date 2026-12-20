@@ -17,11 +17,15 @@ data class VisualizerFrame(
 )
 
 class AudioVisualizerEngine(private val onFrame: (VisualizerFrame) -> Unit) {
+    @Volatile
     private var visualizer: Visualizer? = null
     private var smoothed = FloatArray(28)
     private var peakHold = -60f
     private val mainHandler = Handler(Looper.getMainLooper())
     private val generation = AtomicInteger()
+
+    val isRunning: Boolean
+        get() = visualizer != null
 
     fun start(): Boolean {
         stop()

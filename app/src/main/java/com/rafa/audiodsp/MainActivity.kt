@@ -16,6 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -42,6 +44,7 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -65,6 +68,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,11 +127,14 @@ private val PresetGains = mapOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        DspRuntime.engine.initialize()
         val dspEnabled = getSharedPreferences("audio_profiles", Context.MODE_PRIVATE)
             .getBoolean("master_enabled", false)
+        DspRuntime.engine.initialize()
+        val profileManager = AudioDeviceProfileManager(this)
+        profileManager.refreshActiveDevice()
+        DspRuntime.engine.applyProfile(profileManager.load())
         DspRuntime.engine.setEnabled(dspEnabled)
-        if (dspEnabled) DspForegroundService.start(this, "Output Audio")
+        if (dspEnabled) DspForegroundService.start(this, profileManager.activeProfile.label)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Cyan,
@@ -151,13 +158,11 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
     val preferences = remember(context) { context.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE) }
     val manager = remember { AudioDeviceProfileManager(context) }
     val engineState by engine.state.collectAsStateWithLifecycle()
+    val masterOn = engineState.isEnabled
     var activeDevice by remember { mutableStateOf(manager.activeDeviceName) }
     var activeOutput by remember { mutableStateOf(manager.activeProfile) }
     var autoSwitch by remember { mutableStateOf(manager.autoSwitchEnabled) }
     var profile by remember { mutableStateOf(manager.load()) }
-    var masterOn by remember(preferences) {
-        mutableStateOf(preferences.getBoolean("master_enabled", false))
-    }
     val currentMasterOn by rememberUpdatedState(masterOn)
     val currentActiveOutput by rememberUpdatedState(activeOutput)
     var frame by remember { mutableStateOf(VisualizerFrame()) }
@@ -174,9 +179,16 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
     val hasRecordPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
         PackageManager.PERMISSION_GRANTED
     var recordPermission by remember { mutableStateOf(hasRecordPermission) }
+    var recordPermissionPromptDone by rememberSaveable { mutableStateOf(hasRecordPermission) }
 
-    val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        recordPermission = it
+    val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        recordPermission = granted
+        recordPermissionPromptDone = true
+    }
+    LaunchedEffect(Unit) {
+        if (!recordPermission && !recordPermissionPromptDone) {
+            recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
     val hasNotificationPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -185,9 +197,10 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         notificationPermission = it
     }
-    LaunchedEffect(masterOn) {
+    LaunchedEffect(masterOn, recordPermissionPromptDone) {
         if (
             masterOn &&
+            recordPermissionPromptDone &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !notificationPermission
         ) {
@@ -250,17 +263,10 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
         }
     }
 
-    LaunchedEffect(engineState.isEnabled) {
-        if (masterOn != engineState.isEnabled) {
-            masterOn = engineState.isEnabled
-        }
-    }
-
     val preferenceListener = remember(preferences, engine) {
         SharedPreferences.OnSharedPreferenceChangeListener { sharedPreferences, key ->
             if (key == "master_enabled") {
                 val enabled = sharedPreferences.getBoolean(key, false)
-                masterOn = enabled
                 if (engine.isEnabled != enabled) {
                     engine.setEnabled(enabled)
                 }
@@ -275,29 +281,36 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
         }
     }
 
-    DisposableEffect(lifecycleOwner, recordPermission, visualizerMode, visualizer) {
-        fun startVisualizer() {
-            if (recordPermission && visualizerMode != "Off" && !visualizerRunning) {
-                visualizerRunning = visualizer.start()
-                visualizerError = !visualizerRunning
-            }
+    fun startVisualizerIfAllowed() {
+        if (recordPermission && visualizerMode != "Off" && !visualizer.isRunning) {
+            visualizerRunning = visualizer.start()
+            visualizerError = !visualizerRunning
         }
+    }
+
+    DisposableEffect(lifecycleOwner, recordPermission, visualizerMode, visualizer) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 visualizer.stop()
                 visualizerRunning = false
             } else if (event == Lifecycle.Event.ON_START) {
-                startVisualizer()
+                startVisualizerIfAllowed()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            startVisualizer()
+            startVisualizerIfAllowed()
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             visualizer.stop()
             visualizerRunning = false
+        }
+    }
+
+    LaunchedEffect(masterOn, recordPermission, visualizerMode) {
+        if (masterOn && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            startVisualizerIfAllowed()
         }
     }
 
@@ -319,11 +332,21 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                     deviceName = activeDevice,
                     autoSwitch = autoSwitch,
                     onMaster = { enabled ->
-                        masterOn = enabled
-                        engine.setEnabled(enabled)
                         preferences.edit().putBoolean("master_enabled", enabled).apply()
-                        if (enabled) DspForegroundService.start(context, activeOutput.label)
-                        else DspForegroundService.stop(context)
+                        if (enabled) {
+                            val ready = engine.initialize()
+                            engine.applyProfile(profile)
+                            engine.setEnabled(true)
+                            DspForegroundService.start(context, activeOutput.label)
+                            if (!ready) {
+                                scope.launch {
+                                    snackbar.showSnackbar("Efek audio tidak tersedia di perangkat ini")
+                                }
+                            }
+                        } else {
+                            engine.setEnabled(false)
+                            DspForegroundService.stop(context)
+                        }
                     },
                     onAutoSwitch = {
                         autoSwitch = it
@@ -661,9 +684,22 @@ private fun Header(
             }
             Button(
                 onClick = { onMaster(!masterOn) },
-                colors = ButtonDefaults.buttonColors(containerColor = if (masterOn) Green else Card, contentColor = if (masterOn) Background else Color.White),
-                modifier = Modifier.border(1.dp, if (masterOn) Green else Magenta, RoundedCornerShape(24.dp)),
-            ) { Text(if (masterOn) "DSP ON" else "DSP OFF", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.5.dp, if (masterOn) Green else Magenta),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (masterOn) Green else Card,
+                    contentColor = if (masterOn) Background else Color.White,
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.widthIn(min = 96.dp),
+            ) {
+                Text(
+                    if (masterOn) "DSP ON" else "DSP OFF",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
         Text("●  $deviceName", color = Green, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {

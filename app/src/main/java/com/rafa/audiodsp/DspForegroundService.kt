@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 
 class DspForegroundService : Service() {
     override fun onCreate() {
@@ -30,23 +31,31 @@ class DspForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val preferences = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         when (intent?.action) {
             ACTION_TOGGLE -> {
-                DspRuntime.engine.setEnabled(!DspRuntime.engine.isEnabled)
-                getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putBoolean(KEY_ENABLED, DspRuntime.engine.isEnabled).apply()
+                val nextEnabled = !DspRuntime.engine.isEnabled
+                preferences.edit().putBoolean(KEY_ENABLED, nextEnabled).apply()
+                DspRuntime.engine.initialize()
+                DspRuntime.engine.setEnabled(nextEnabled)
             }
             ACTION_STOP -> {
+                preferences.edit().putBoolean(KEY_ENABLED, false).apply()
                 DspRuntime.engine.setEnabled(false)
-                getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putBoolean(KEY_ENABLED, false).apply()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
             }
+            else -> {
+                val savedEnabled = preferences.getBoolean(KEY_ENABLED, DspRuntime.engine.isEnabled)
+                DspRuntime.engine.initialize()
+                if (DspRuntime.engine.isEnabled != savedEnabled) {
+                    DspRuntime.engine.setEnabled(savedEnabled)
+                }
+            }
         }
         val profileName = intent?.getStringExtra(EXTRA_PROFILE)
-            ?: getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PROFILE, "Output profile")
+            ?: preferences.getString(KEY_PROFILE, "Output profile")
             ?: "Output profile"
         val notification = buildNotification(profileName)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -108,12 +117,20 @@ class DspForegroundService : Service() {
                 .putString(KEY_PROFILE, profileName).apply()
             val intent = Intent(context, DspForegroundService::class.java)
                 .putExtra(EXTRA_PROFILE, profileName)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
-            else context.startService(intent)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+                else context.startService(intent)
+            }.onFailure {
+                Log.w("DspForegroundService", "Unable to start foreground service", it)
+            }
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, DspForegroundService::class.java))
+            runCatching {
+                context.stopService(Intent(context, DspForegroundService::class.java))
+            }.onFailure {
+                Log.w("DspForegroundService", "Unable to stop foreground service", it)
+            }
         }
     }
 }
