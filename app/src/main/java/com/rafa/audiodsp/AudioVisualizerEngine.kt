@@ -10,6 +10,7 @@ data class VisualizerFrame(
     val spectrum: List<Float> = List(28) { 0f },
     val rmsDb: Float = -60f,
     val peakDb: Float = -60f,
+    val waveform: List<Float> = emptyList(),
 )
 
 class AudioVisualizerEngine(private val onFrame: (VisualizerFrame) -> Unit) {
@@ -21,6 +22,7 @@ class AudioVisualizerEngine(private val onFrame: (VisualizerFrame) -> Unit) {
         stop()
         return try {
             val effect = Visualizer(0)
+            visualizer = effect
             val captureSize = Visualizer.getCaptureSizeRange().let { it[1].coerceAtMost(1024) }
             effect.captureSize = captureSize
             effect.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
@@ -41,7 +43,14 @@ class AudioVisualizerEngine(private val onFrame: (VisualizerFrame) -> Unit) {
                     val rms = sqrt(sum / waveform.size).toFloat()
                     val peakDb = toDb(peak.toFloat())
                     peakHold = maxOf(peakDb, peakHold - 0.7f)
-                    onFrame(VisualizerFrame(smoothed.toList(), toDb(rms), peakHold))
+                    onFrame(
+                        VisualizerFrame(
+                            spectrum = smoothed.toList(),
+                            rmsDb = toDb(rms),
+                            peakDb = peakHold,
+                            waveform = waveform.map { ((it.toInt() and 0xff) - 128) / 128f },
+                        ),
+                    )
                 }
 
                 override fun onFftDataCapture(visualizer: Visualizer, fft: ByteArray, samplingRate: Int) {
@@ -67,7 +76,6 @@ class AudioVisualizerEngine(private val onFrame: (VisualizerFrame) -> Unit) {
                 }
             }, Visualizer.getMaxCaptureRate(), true, true)
             effect.enabled = true
-            visualizer = effect
             true
         } catch (_: Exception) {
             stop()
