@@ -65,30 +65,17 @@ jobs:
       - name: Build release APK
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease -PciUnsignedRelease=true
 
-      - name: Sign and verify release APK
+      - name: Create temporary release keystore
         shell: bash
         run: |
           set -euo pipefail
-          unsigned_apk=app/build/outputs/apk/release/app-release-unsigned.apk
-          signed_apk="RAFA-AUDIO-DSP-v${APP_VERSION}-signed.apk"
-          sdk_dir="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          build_tools_dir="$(find "$sdk_dir/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          apksigner="$build_tools_dir/apksigner"
           keystore="$RUNNER_TEMP/temp-release.jks"
           store_password="$(openssl rand -hex 24)"
-
-          if [[ ! -f "$unsigned_apk" ]]; then
-            echo "::error::Expected unsigned APK not found at $unsigned_apk. Ensure the release build does not require a local keystore."
-            exit 1
-          fi
-          if [[ ! -x "$apksigner" ]]; then
-            echo "::error::Could not find apksigner in the installed Android build-tools."
-            exit 1
-          fi
-
-          trap 'rm -f "$keystore"' EXIT
+          echo "::add-mask::$store_password"
+          echo "APK_SIGNING_KEYSTORE=$keystore" >> "$GITHUB_ENV"
+          echo "APK_SIGNING_PASSWORD=$store_password" >> "$GITHUB_ENV"
           keytool -genkeypair -v \
             -keystore "$keystore" \
             -storetype JKS \
@@ -100,14 +87,50 @@ jobs:
             -validity 10000 \
             -dname "CN=Temporary CI Release,O=GitHub Actions,C=US" \
             -noprompt
+
+      - name: Align and sign release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_dir="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          build_tools_dir="$(find "$sdk_dir/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          apksigner="$build_tools_dir/apksigner"
+          zipalign="$build_tools_dir/zipalign"
+          trap 'rm -f "$APK_SIGNING_KEYSTORE"' EXIT
+          unsigned_apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          aligned_apk=app/build/outputs/apk/release/app-release-aligned.apk
+          signed_apk=app/build/outputs/apk/release/app-release-signed.apk
+          release_asset="RAFA-AUDIO-DSP-v${APP_VERSION}-signed.apk"
+
+          if [[ ! -x "$apksigner" || ! -x "$zipalign" ]]; then
+            echo "::error::Could not find apksigner or zipalign in the installed Android build-tools."
+            exit 1
+          fi
+          if [[ ! -f "$unsigned_apk" ]]; then
+            echo "::error::Expected release APK not found at $unsigned_apk."
+            exit 1
+          fi
+
+          "$zipalign" -v -p 4 "$unsigned_apk" "$aligned_apk"
           "$apksigner" sign \
-            --ks "$keystore" \
+            --ks "$APK_SIGNING_KEYSTORE" \
             --ks-key-alias release \
-            --ks-pass "pass:$store_password" \
-            --key-pass "pass:$store_password" \
+            --ks-pass "pass:$APK_SIGNING_PASSWORD" \
+            --key-pass "pass:$APK_SIGNING_PASSWORD" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
             --out "$signed_apk" \
-            "$unsigned_apk"
+            "$aligned_apk"
           "$apksigner" verify --verbose "$signed_apk"
+          cp "$signed_apk" "$release_asset"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RAFA-AUDIO-DSP-v${{ env.APP_VERSION }}-signed
+          path: RAFA-AUDIO-DSP-v${{ env.APP_VERSION }}-signed.apk
+          if-no-files-found: error
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v3

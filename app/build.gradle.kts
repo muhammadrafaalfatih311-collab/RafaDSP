@@ -3,9 +3,32 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val ciUnsignedRelease = providers.gradleProperty("ciUnsignedRelease").orNull == "true"
+
 android {
     namespace = "com.rafa.audiodsp"
     compileSdk = 34
+
+    signingConfigs {
+        val releaseStoreFile = System.getenv("RAFA_RELEASE_STORE_FILE")
+        val releaseStorePassword = System.getenv("RAFA_RELEASE_STORE_PASSWORD")
+        val releaseKeyAlias = System.getenv("RAFA_RELEASE_KEY_ALIAS")
+        val releaseKeyPassword = System.getenv("RAFA_RELEASE_KEY_PASSWORD")
+
+        if (
+            !releaseStoreFile.isNullOrBlank() &&
+            !releaseStorePassword.isNullOrBlank() &&
+            !releaseKeyAlias.isNullOrBlank() &&
+            !releaseKeyPassword.isNullOrBlank()
+        ) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.rafa.audiodsp"
@@ -18,6 +41,11 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = if (ciUnsignedRelease) {
+                null
+            } else {
+                signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

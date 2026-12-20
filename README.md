@@ -46,13 +46,13 @@ Prasyarat: JDK 17 dan Android SDK Platform 34. Atur `ANDROID_HOME` atau `ANDROID
 
 APK debug berada di `app/build/outputs/apk/debug/app-debug.apk`. Script `build-local.sh` (Linux/macOS) dan `build-local.bat` (Windows) menjalankan build tersebut.
 
-Untuk menghasilkan APK release unsigned:
+Untuk menghasilkan APK release:
 
 ```sh
 ./gradlew assembleRelease
 ```
 
-Workflow `.github/workflows/auto-build-apk.yml` membangun APK release, membuat keystore sementara, menandatangani dan memverifikasi APK, kemudian menerbitkan GitHub Release pada push ke `main`/`master` atau pemicu manual. Build lokal release tidak memerlukan keystore.
+Perintah tersebut selalu menghasilkan APK bertanda tangan: build lokal memakai debug keystore sebagai fallback, sedangkan build yang menyediakan variabel `RAFA_RELEASE_STORE_FILE`, `RAFA_RELEASE_STORE_PASSWORD`, `RAFA_RELEASE_KEY_ALIAS`, dan `RAFA_RELEASE_KEY_PASSWORD` memakai keystore release. Workflow `.github/workflows/auto-build-apk.yml` menggunakan `-PciUnsignedRelease=true` agar dapat membuat keystore sementara setelah build, merapikan alignment, menandatangani dan memverifikasi APK dengan `apksigner`, lalu mengunggah hanya APK bertanda tangan sebagai artifact dan GitHub Release pada push ke `main`/`master` atau pemicu manual. Tanpa properti tersebut, build release tetap memakai keystore debug sebagai fallback.
 
 ## Inisialisasi Repositori
 
