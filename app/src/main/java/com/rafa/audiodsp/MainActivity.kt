@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -71,6 +72,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
@@ -227,119 +229,154 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
         }
     }
 
-    androidx.compose.material3.Scaffold(
-        containerColor = Background,
-        contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { insets ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
-                .statusBarsPadding().navigationBarsPadding()
-                .verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Header(
-                masterOn = masterOn,
-                deviceName = activeDevice,
-                autoSwitch = autoSwitch,
-                onMaster = { enabled ->
-                    masterOn = enabled
-                    engine.setEnabled(enabled)
-                    context.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE).edit()
-                        .putBoolean("master_enabled", enabled).apply()
-                    if (enabled) DspForegroundService.start(context, activeOutput.label)
-                    else DspForegroundService.stop(context)
-                },
-                onAutoSwitch = {
-                    autoSwitch = it
-                    manager.autoSwitchEnabled = it
-                    manager.refreshActiveDevice()
-                },
-                onExport = { showExport = true },
-                onImport = { importLauncher.launch(arrayOf("application/json", "text/json")) },
-                onAbout = { showAbout = true },
-            )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val screenWidth = maxWidth
+        androidx.compose.material3.Scaffold(
+            containerColor = Background,
+            contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+            snackbarHost = { SnackbarHost(snackbar) },
+        ) { insets ->
+            Column(
+                modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
+                    .statusBarsPadding().navigationBarsPadding()
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Header(
+                    masterOn = masterOn,
+                    deviceName = activeDevice,
+                    autoSwitch = autoSwitch,
+                    onMaster = { enabled ->
+                        masterOn = enabled
+                        engine.setEnabled(enabled)
+                        context.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE).edit()
+                            .putBoolean("master_enabled", enabled).apply()
+                        if (enabled) DspForegroundService.start(context, activeOutput.label)
+                        else DspForegroundService.stop(context)
+                    },
+                    onAutoSwitch = {
+                        autoSwitch = it
+                        manager.autoSwitchEnabled = it
+                        manager.refreshActiveDevice()
+                    },
+                    onExport = { showExport = true },
+                    onImport = { importLauncher.launch(arrayOf("application/json", "text/json")) },
+                    onAbout = { showAbout = true },
+                )
 
-            LiveVisualizerCard(
-                frame = frame,
-                mode = visualizerMode,
-                permissionGranted = recordPermission,
-                visualizerRunning = visualizerRunning,
-                visualizerError = visualizerError,
-                onModeSelected = { visualizerMode = it },
-                onRequestPermission = { recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-            )
+                LiveVisualizerCard(
+                    frame = frame,
+                    mode = visualizerMode,
+                    permissionGranted = recordPermission,
+                    visualizerRunning = visualizerRunning,
+                    visualizerError = visualizerError,
+                    onModeSelected = { visualizerMode = it },
+                    onRequestPermission = { recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                )
 
-            SectionCard("OUTPUT PROFILE · ${activeOutput.label.uppercase()}") {
-                Text("$activeDevice · ${engine.backendLabel}", color = Color.LightGray, fontSize = 12.sp)
-                val presets = listOf("Flat", "Bass Boost", "Vocal Clear", "Cinema", "Club", "Custom")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    presets.chunked((presets.size + 1) / 2).forEach { rowPresets ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rowPresets.forEach { preset ->
-                                NeonChoice(
-                                    preset,
-                                    profile.presetName.equals(preset, true),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    val gains = PresetGains[preset] ?: profile.eqBands
-                                    applyAndSave(profile.copy(presetName = preset, eqBands = gains))
+                SectionCard("OUTPUT PROFILE · ${activeOutput.label.uppercase()}") {
+                    Text(
+                        "$activeDevice · ${engine.backendLabel}",
+                        color = Color.LightGray,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val presets = listOf("Flat", "Bass Boost", "Vocal Clear", "Cinema", "Club", "Custom")
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        presets.chunked((presets.size + 1) / 2).forEach { rowPresets ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowPresets.forEach { preset ->
+                                    NeonChoice(
+                                        preset,
+                                        profile.presetName.equals(preset, true),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        val gains = PresetGains[preset] ?: profile.eqBands
+                                        applyAndSave(profile.copy(presetName = preset, eqBands = gains))
+                                    }
+                                }
+                                if (rowPresets.size < (presets.size + 1) / 2) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
-                            if (rowPresets.size < (presets.size + 1) / 2) {
-                                Spacer(Modifier.weight(1f))
-                            }
                         }
                     }
-                }
-                Text("10-BAND EQ · -12 dB / +12 dB", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    profile.eqBands.forEachIndexed { index, gain ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(52.dp)) {
-                            Text("%+.0f".format(gain), color = Cyan, fontSize = 10.sp)
-                            Box(Modifier.width(52.dp).height(170.dp), contentAlignment = Alignment.Center) {
-                                Slider(
-                                    value = gain,
-                                    onValueChange = { value ->
-                                        val updated = profile.eqBands.toMutableList().also { it[index] = value }
-                                        applyAndSave(profile.copy(presetName = "Custom", eqBands = updated))
-                                    },
-                                    valueRange = -12f..12f,
-                                    modifier = Modifier.requiredWidth(170.dp).requiredHeight(52.dp).rotate(-90f),
-                                    thumb = {
-                                        Canvas(Modifier.size(18.dp)) {
-                                            drawCircle(Cyan)
-                                            drawCircle(Color.White.copy(alpha = 0.8f), radius = size.minDimension * 0.22f)
-                                        }
-                                    },
+                    Text("10-BAND EQ · -12 dB / +12 dB", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = if (screenWidth < 330.dp) {
+                            Modifier.horizontalScroll(rememberScrollState())
+                        } else {
+                            Modifier.fillMaxWidth()
+                        },
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        profile.eqBands.forEachIndexed { index, gain ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = if (screenWidth < 330.dp) {
+                                    Modifier.width(34.dp)
+                                } else {
+                                    Modifier.weight(1f)
+                                },
+                            ) {
+                                Text(
+                                    "%+.0f".format(gain),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = Cyan,
+                                    fontSize = 9.sp,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                BoxWithConstraints(
+                                    modifier = Modifier.fillMaxWidth().height(170.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Slider(
+                                        value = gain,
+                                        onValueChange = { value ->
+                                            val updated = profile.eqBands.toMutableList().also { it[index] = value }
+                                            applyAndSave(profile.copy(presetName = "Custom", eqBands = updated))
+                                        },
+                                        valueRange = -12f..12f,
+                                        modifier = Modifier.requiredWidth(170.dp).requiredHeight(maxWidth).rotate(-90f),
+                                        thumb = {
+                                            Canvas(Modifier.size(16.dp)) {
+                                                drawCircle(Cyan)
+                                                drawCircle(Color.White.copy(alpha = 0.8f), radius = size.minDimension * 0.22f)
+                                            }
+                                        },
+                                    )
+                                }
+                                Text(
+                                    Frequencies[index],
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = Color.LightGray,
+                                    fontSize = 9.sp,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
-                            Text(
-                                Frequencies[index],
-                                color = Color.LightGray,
-                                fontSize = 10.sp,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
                         }
                     }
+                    ControlSlider("Bass Boost", profile.bassBoost.toFloat(), 0f..1000f, "%d".format(profile.bassBoost)) {
+                        applyAndSave(profile.copy(presetName = "Custom", bassBoost = it.toInt()))
+                    }
+                    ControlSlider("Limiter Threshold", profile.limiterThreshold, -24f..0f, "%.1f dB".format(profile.limiterThreshold)) {
+                        applyAndSave(profile.copy(limiterThreshold = it))
+                    }
+                    ControlSlider("Pre-Amp Gain", profile.preAmpGain, -12f..12f, "%+.1f dB".format(profile.preAmpGain)) {
+                        applyAndSave(profile.copy(preAmpGain = it))
+                    }
                 }
-                ControlSlider("Bass Boost", profile.bassBoost.toFloat(), 0f..1000f, "%d".format(profile.bassBoost)) {
-                    applyAndSave(profile.copy(presetName = "Custom", bassBoost = it.toInt()))
-                }
-                ControlSlider("Limiter Threshold", profile.limiterThreshold, -24f..0f, "%.1f dB".format(profile.limiterThreshold)) {
-                    applyAndSave(profile.copy(limiterThreshold = it))
-                }
-                ControlSlider("Pre-Amp Gain", profile.preAmpGain, -12f..12f, "%+.1f dB".format(profile.preAmpGain)) {
-                    applyAndSave(profile.copy(preAmpGain = it))
-                }
+                Text("Output processing capability depends on Android device and vendor audio policy.", color = Color.Gray, fontSize = 10.sp)
             }
-            Text("Output processing capability depends on Android device and vendor audio policy.", color = Color.Gray, fontSize = 10.sp)
         }
     }
 
@@ -430,6 +467,7 @@ private fun LiveVisualizerCard(
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -456,27 +494,64 @@ private fun Header(
     onImport: () -> Unit,
     onAbout: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Column {
-                Text("RAFA AUDIO DSP", color = Cyan, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                Text("GLOBAL OUTPUT AUDIO PROCESSING", color = Purple, fontSize = 9.sp, letterSpacing = 1.5.sp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "RAFA AUDIO DSP",
+                    color = Cyan,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 2.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "GLOBAL OUTPUT AUDIO PROCESSING",
+                    color = Purple,
+                    fontSize = 9.sp,
+                    letterSpacing = 1.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Button(
                 onClick = { onMaster(!masterOn) },
                 colors = ButtonDefaults.buttonColors(containerColor = if (masterOn) Green else Card, contentColor = if (masterOn) Background else Color.White),
                 modifier = Modifier.border(1.dp, if (masterOn) Green else Magenta, RoundedCornerShape(24.dp)),
-            ) { Text(if (masterOn) "DSP ON" else "DSP OFF", fontWeight = FontWeight.Bold) }
+            ) { Text(if (masterOn) "DSP ON" else "DSP OFF", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
         }
-        Text("●  $deviceName", color = Green, fontSize = 12.sp)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Auto-Switch Profile", color = Color.White, fontSize = 12.sp)
+        Text("●  $deviceName", color = Green, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                "Auto-Switch Profile",
+                modifier = Modifier.weight(1f),
+                color = Color.White,
+                fontSize = 11.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
             Switch(checked = autoSwitch, onCheckedChange = onAutoSwitch)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onExport) { Text("Export", color = Cyan) }
-            TextButton(onClick = onImport) { Text("Import", color = Magenta) }
-            TextButton(onClick = onAbout) { Text("ⓘ About", color = Purple) }
+            HeaderAction("Export", Cyan, onExport)
+            HeaderAction("Import", Magenta, onImport)
+            HeaderAction("ⓘ About", Purple, onAbout)
         }
+    }
+}
+
+@Composable
+private fun HeaderAction(label: String, color: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick)
+            .height(48.dp).padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = color, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -484,10 +559,18 @@ private fun Header(
 private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().background(Card, RoundedCornerShape(16.dp))
-            .border(1.dp, Cyan.copy(alpha = 0.25f), RoundedCornerShape(16.dp)).padding(14.dp),
+            .border(1.dp, Cyan.copy(alpha = 0.25f), RoundedCornerShape(16.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(title, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+        Text(
+            title,
+            color = Cyan,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.2.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         content()
     }
 }
