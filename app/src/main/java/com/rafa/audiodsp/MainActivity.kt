@@ -62,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -84,7 +86,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import android.content.pm.PackageManager
 import android.net.Uri
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.PI
 import kotlin.math.sin
@@ -132,15 +136,18 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DspHomeScreen(engine: DspAudioEngine) {
     val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE) }
     val manager = remember { AudioDeviceProfileManager(context) }
+    val engineState by engine.state.collectAsStateWithLifecycle()
     var activeDevice by remember { mutableStateOf(manager.activeDeviceName) }
     var activeOutput by remember { mutableStateOf(manager.activeProfile) }
     var autoSwitch by remember { mutableStateOf(manager.autoSwitchEnabled) }
     var profile by remember { mutableStateOf(manager.load()) }
-    var masterOn by remember {
-        mutableStateOf(context.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE)
-            .getBoolean("master_enabled", false))
+    var masterOn by remember(preferences) {
+        mutableStateOf(preferences.getBoolean("master_enabled", false))
     }
+    val currentMasterOn by rememberUpdatedState(masterOn)
+    val currentActiveOutput by rememberUpdatedState(activeOutput)
     var frame by remember { mutableStateOf(VisualizerFrame()) }
     var visualizerRunning by remember { mutableStateOf(false) }
     var visualizerError by remember { mutableStateOf(false) }
@@ -179,26 +186,35 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
     var pendingExportJson by remember { mutableStateOf("") }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(pendingExportJson) }
-                    ?: error("Tidak dapat menulis file.")
-            }.onSuccess { scope.launch { snackbar.showSnackbar("Profil JSON berhasil diekspor") } }
-                .onFailure { scope.launch { snackbar.showSnackbar("Ekspor gagal: ${it.message}") } }
+            val payload = pendingExportJson
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(payload) }
+                            ?: error("Tidak dapat menulis file.")
+                    }
+                }.onSuccess { snackbar.showSnackbar("Profil JSON berhasil diekspor") }
+                    .onFailure { snackbar.showSnackbar("Ekspor gagal: ${it.message}") }
+            }
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("Tidak dapat membaca file.")
-                val imported = PresetJsonManager.importProfiles(json)
-                manager.importProfiles(imported)
-                manager.load(activeOutput).also { loaded ->
-                    profile = loaded
-                    engine.applyProfile(loaded)
-                }
-            }.onSuccess { scope.launch { snackbar.showSnackbar("Profil JSON berhasil diimpor") } }
-                .onFailure { showImportError = it.message ?: "File JSON tidak valid." }
+            scope.launch {
+                runCatching {
+                    val imported = withContext(Dispatchers.IO) {
+                        val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: error("Tidak dapat membaca file.")
+                        PresetJsonManager.importProfiles(json)
+                    }
+                    manager.importProfiles(imported)
+                    manager.load(currentActiveOutput).also { loaded ->
+                        profile = loaded
+                        engine.applyProfile(loaded)
+                    }
+                }.onSuccess { snackbar.showSnackbar("Profil JSON berhasil diimpor") }
+                    .onFailure { showImportError = it.message ?: "File JSON tidak valid." }
+            }
         }
     }
     fun applyAndSave(next: AudioProfile) {
@@ -214,7 +230,7 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
             val selected = manager.load(output)
             profile = selected
             engine.applyProfile(selected)
-            if (masterOn) DspForegroundService.start(context, output.label)
+            if (currentMasterOn) DspForegroundService.start(context, output.label)
         }
         manager.start()
         onDispose {
@@ -222,17 +238,28 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
         }
     }
 
-    DisposableEffect(context) {
-        val preferences = context.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE)
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { sharedPreferences, key ->
+    LaunchedEffect(engineState.isEnabled) {
+        if (masterOn != engineState.isEnabled) {
+            masterOn = engineState.isEnabled
+        }
+    }
+
+    val preferenceListener = remember(preferences, engine) {
+        SharedPreferences.OnSharedPreferenceChangeListener { sharedPreferences, key ->
             if (key == "master_enabled") {
-                masterOn = sharedPreferences.getBoolean(key, false)
-                engine.setEnabled(masterOn)
+                val enabled = sharedPreferences.getBoolean(key, false)
+                masterOn = enabled
+                if (engine.isEnabled != enabled) {
+                    engine.setEnabled(enabled)
+                }
             }
         }
-        preferences.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    DisposableEffect(preferences, preferenceListener) {
+        preferences.registerOnSharedPreferenceChangeListener(preferenceListener)
         onDispose {
-            preferences.unregisterOnSharedPreferenceChangeListener(listener)
+            preferences.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         }
     }
 
@@ -282,8 +309,7 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                     onMaster = { enabled ->
                         masterOn = enabled
                         engine.setEnabled(enabled)
-                        context.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE).edit()
-                            .putBoolean("master_enabled", enabled).apply()
+                        preferences.edit().putBoolean("master_enabled", enabled).apply()
                         if (enabled) DspForegroundService.start(context, activeOutput.label)
                         else DspForegroundService.stop(context)
                     },
@@ -309,13 +335,21 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
 
                 SectionCard("OUTPUT PROFILE · ${activeOutput.label.uppercase()}") {
                     Text(
-                        "$activeDevice · ${engine.backendLabel}" +
-                            (engine.lastApplyError?.let { " · Penerapan gagal: $it" } ?: ""),
+                        "$activeDevice · ${engineState.backendLabel}",
                         color = Color.LightGray,
                         fontSize = 12.sp,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    engineState.lastApplyError?.let { errorStage ->
+                        Text(
+                            "Penerapan gagal: $errorStage",
+                            color = Magenta,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     val presets = listOf("Flat", "Bass Boost", "Vocal Clear", "Cinema", "Club", "Custom")
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         presets.chunked((presets.size + 1) / 2).forEach { rowPresets ->

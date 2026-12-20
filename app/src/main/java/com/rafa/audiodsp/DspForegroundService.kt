@@ -13,10 +13,15 @@ import android.os.IBinder
 class DspForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
+        val preferences = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val enabled = preferences.getBoolean(KEY_ENABLED, false)
         DspRuntime.engine.initialize()
-        DspRuntime.engine.setEnabled(
-            getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false),
-        )
+        DspRuntime.engine.setEnabled(enabled)
+        runCatching {
+            val profileManager = AudioDeviceProfileManager(this)
+            profileManager.refreshActiveDevice()
+            DspRuntime.engine.applyProfile(profileManager.load())
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "RAFA AUDIO DSP", NotificationManager.IMPORTANCE_LOW),
