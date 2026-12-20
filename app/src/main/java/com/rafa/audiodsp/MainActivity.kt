@@ -391,30 +391,23 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                         )
                     }
                     val presets = listOf(
-                        "Flat", "Bass Boost", "Treble Boost",
-                        "Vocal Clear", "Rock", "Pop",
-                        "Jazz", "Classical", "Cinema",
-                        "Club", "Custom"
+                        "Flat", "Bass Boost", "Treble Boost", "Vocal Clear",
+                        "Rock", "Pop", "Jazz", "Classical", "Cinema", "Club", "Custom"
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        presets.chunked(3).forEach { rowPresets ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        presets.forEach { preset ->
+                            NeonChoice(
+                                label = preset,
+                                selected = profile.presetName.equals(preset, true),
                             ) {
-                                rowPresets.forEach { preset ->
-                                    NeonChoice(
-                                        preset,
-                                        profile.presetName.equals(preset, true),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        val gains = PresetGains[preset] ?: profile.eqBands
-                                        applyAndSave(profile.copy(presetName = preset, eqBands = gains))
-                                    }
-                                }
-                                repeat(3 - rowPresets.size) {
-                                    Spacer(Modifier.weight(1f))
-                                }
+                                val gains = PresetGains[preset] ?: profile.eqBands
+                                applyAndSave(profile.copy(presetName = preset, eqBands = gains))
                             }
                         }
                     }
@@ -805,19 +798,34 @@ private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Un
 }
 
 @Composable
-private fun NeonChoice(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        modifier = modifier.border(1.dp, if (selected) Cyan else Purple.copy(alpha = 0.4f), RoundedCornerShape(20.dp)),
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+private fun NeonChoice(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .background(
+                color = if (selected) Cyan.copy(alpha = 0.18f) else Color.Transparent,
+                shape = RoundedCornerShape(16.dp),
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) Cyan else Purple.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             color = if (selected) Cyan else Color.LightGray,
             fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
