@@ -61,7 +61,7 @@ Untuk menghasilkan APK release:
 ./gradlew assembleRelease
 ```
 
-Perintah tersebut selalu menghasilkan APK bertanda tangan: build lokal memakai debug keystore sebagai fallback, sedangkan build yang menyediakan variabel `RAFA_RELEASE_STORE_FILE`, `RAFA_RELEASE_STORE_PASSWORD`, `RAFA_RELEASE_KEY_ALIAS`, dan `RAFA_RELEASE_KEY_PASSWORD` memakai keystore release. Workflow `.github/workflows/auto-build-apk.yml` menggunakan `-PciUnsignedRelease=true` agar dapat membuat keystore sementara setelah build, merapikan alignment, menandatangani dan memverifikasi APK dengan `apksigner`, lalu mengunggah hanya APK bertanda tangan sebagai artifact dan GitHub Release pada push ke `main`/`master` atau pemicu manual. Tanpa properti tersebut, build release tetap memakai keystore debug sebagai fallback.
+Perintah tersebut selalu menghasilkan APK bertanda tangan: build lokal memakai debug keystore sebagai fallback, sedangkan build yang menyediakan variabel `RAFA_RELEASE_STORE_FILE`, `RAFA_RELEASE_STORE_PASSWORD`, `RAFA_RELEASE_KEY_ALIAS`, dan `RAFA_RELEASE_KEY_PASSWORD` memakai keystore release. Workflow `.github/workflows/auto-build-apk.yml` memvalidasi build debug pada pull request ke `main`/`master`. Pada push ke `main`/`master` atau pemicu manual, workflow menggunakan `-PciUnsignedRelease=true` agar dapat membuat keystore sementara setelah build, merapikan alignment, menandatangani dan memverifikasi APK dengan `apksigner`, lalu mengunggah hanya APK bertanda tangan sebagai artifact dan GitHub Release. Tanpa properti tersebut, build release tetap memakai keystore debug sebagai fallback.
 
 ## Inisialisasi Repositori
 
