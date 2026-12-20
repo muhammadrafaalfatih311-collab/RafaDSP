@@ -1,8 +1,0 @@
-{
-  "name": "RAFA DSP ENGINE",
-  "description": "Real-time audio DSP engine featuring a 15-band peaking biquad EQ, stereo 3-band LR4 crossover, linked-band compressor, and lookahead peak limiter.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}
