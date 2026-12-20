@@ -19,7 +19,7 @@ Unduh APK bertanda tangan dari [GitHub Releases terbaru](https://github.com/muha
 - Tata letak Jetpack Compose responsif untuk layar HP 360dp ke atas, dengan seluruh 10 slider EQ tetap terlihat dalam satu baris.
 - Kolom EQ, kartu visualizer, preset, kontrol profil, dan baris tombol atas menyesuaikan lebar layar; area aman notch dan tombol navigasi Android diterapkan.
 - Master DSP on/off, status output, dan auto-switch profil Speaker HP, Wired/USB, serta Bluetooth/TWS.
-- Pengaturan EQ 10-band (31 Hz–16 kHz), preset, Bass Boost, Limiter Threshold, dan Pre-Amp tersimpan per profil.
+- Pengaturan EQ 10-band (31 Hz–16 kHz), preset audio lengkap (Flat, Bass Boost, Treble Boost, Vocal Clear, Rock, Pop, Jazz, Classical, Cinema, Club, Custom), Bass Boost, Limiter Threshold, dan Pre-Amp tersimpan per profil.
 - Visualizer spektrum 28-band dengan smoothing/decay, VU RMS/peak-hold, serta lifecycle pause.
 - Impor/ekspor profil aktif atau full backup memakai JSON dan Android Storage Access Framework.
 - Notifikasi foreground service dengan aksi cepat Enable/Disable dan Stop.

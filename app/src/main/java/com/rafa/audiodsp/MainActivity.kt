@@ -118,10 +118,15 @@ private val Green = Color(0xFF39FF14)
 private val Frequencies = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
 private val PresetGains = mapOf(
     "Flat" to List(10) { 0f },
-    "Bass Boost" to listOf(5f, 4f, 3f, 1f, 0f, 0f, 0f, 0f, 0f, 0f),
-    "Vocal Clear" to listOf(-2f, -1f, 0f, 1f, 2f, 3f, 2f, 1f, 0f, -1f),
+    "Bass Boost" to listOf(6f, 5f, 4f, 2f, 0f, 0f, 0f, 0f, 0f, 0f),
+    "Treble Boost" to listOf(0f, 0f, 0f, 0f, 0f, 0f, 1f, 3f, 5f, 6f),
+    "Vocal Clear" to listOf(-2f, -1f, 0f, 2f, 4f, 4f, 3f, 1f, 0f, -1f),
+    "Rock" to listOf(5f, 4f, 2f, 0f, -1f, 0f, 2f, 3f, 4f, 4f),
+    "Pop" to listOf(-1f, 1f, 3f, 4f, 3f, 0f, -1f, -1f, 0f, 1f),
+    "Jazz" to listOf(3f, 2f, 1f, 2f, -1f, -1f, 0f, 1f, 2f, 3f),
+    "Classical" to listOf(4f, 3f, 2f, 2f, -1f, -1f, 0f, 2f, 3f, 4f),
     "Cinema" to listOf(4f, 3f, 2f, 0f, -1f, -1f, 0f, 2f, 3f, 4f),
-    "Club" to listOf(4f, 3f, 1f, 0f, 0f, 0f, 1f, 2f, 3f, 2f),
+    "Club" to listOf(3f, 2f, 0f, 2f, 3f, 3f, 2f, 0f, 0f, 0f),
 )
 
 class MainActivity : ComponentActivity() {
@@ -385,9 +390,14 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    val presets = listOf("Flat", "Bass Boost", "Vocal Clear", "Cinema", "Club", "Custom")
+                    val presets = listOf(
+                        "Flat", "Bass Boost", "Treble Boost",
+                        "Vocal Clear", "Rock", "Pop",
+                        "Jazz", "Classical", "Cinema",
+                        "Club", "Custom"
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        presets.chunked((presets.size + 1) / 2).forEach { rowPresets ->
+                        presets.chunked(3).forEach { rowPresets ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -402,7 +412,7 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                                         applyAndSave(profile.copy(presetName = preset, eqBands = gains))
                                     }
                                 }
-                                if (rowPresets.size < (presets.size + 1) / 2) {
+                                repeat(3 - rowPresets.size) {
                                     Spacer(Modifier.weight(1f))
                                 }
                             }
@@ -799,6 +809,7 @@ private fun NeonChoice(label: String, selected: Boolean, modifier: Modifier = Mo
     TextButton(
         onClick = onClick,
         modifier = modifier.border(1.dp, if (selected) Cyan else Purple.copy(alpha = 0.4f), RoundedCornerShape(20.dp)),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
     ) {
         Text(
             label,
