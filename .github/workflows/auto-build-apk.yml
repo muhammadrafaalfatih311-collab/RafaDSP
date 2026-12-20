@@ -25,7 +25,9 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -33,7 +35,15 @@ jobs:
       - name: Read app version
         shell: bash
         run: |
-          gradle_file=app/build.gradle.kts
+          if [[ -f app/build.gradle.kts ]]; then
+            gradle_file=app/build.gradle.kts
+          elif [[ -f app/build.gradle ]]; then
+            gradle_file=app/build.gradle
+          else
+            echo "::error::Could not find app/build.gradle.kts or app/build.gradle"
+            exit 1
+          fi
+
           python3 - "$gradle_file" >> "$GITHUB_ENV" <<'PY'
           import pathlib
           import re
@@ -63,6 +73,7 @@ jobs:
           PY
 
       - name: Build release APK
+        shell: bash
         run: |
           chmod +x ./gradlew
           ./gradlew assembleRelease -PciUnsignedRelease=true
@@ -78,7 +89,7 @@ jobs:
           echo "APK_SIGNING_PASSWORD=$store_password" >> "$GITHUB_ENV"
           keytool -genkeypair -v \
             -keystore "$keystore" \
-            -storetype JKS \
+            -storetype PKCS12 \
             -storepass "$store_password" \
             -keypass "$store_password" \
             -alias release \
@@ -92,26 +103,32 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sdk_dir="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          sdk_dir="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           build_tools_dir="$(find "$sdk_dir/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           apksigner="$build_tools_dir/apksigner"
           zipalign="$build_tools_dir/zipalign"
           trap 'rm -f "$APK_SIGNING_KEYSTORE"' EXIT
-          unsigned_apk=app/build/outputs/apk/release/app-release-unsigned.apk
+
+          if [[ -f app/build/outputs/apk/release/app-release-unsigned.apk ]]; then
+            input_apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          elif [[ -f app/build/outputs/apk/release/app-release.apk ]]; then
+            input_apk=app/build/outputs/apk/release/app-release.apk
+          else
+            echo "::error::Expected release APK not found in app/build/outputs/apk/release/."
+            ls -la app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+
           aligned_apk=app/build/outputs/apk/release/app-release-aligned.apk
           signed_apk=app/build/outputs/apk/release/app-release-signed.apk
           release_asset="RAFA-AUDIO-DSP-v${APP_VERSION}-signed.apk"
 
           if [[ ! -x "$apksigner" || ! -x "$zipalign" ]]; then
-            echo "::error::Could not find apksigner or zipalign in the installed Android build-tools."
-            exit 1
-          fi
-          if [[ ! -f "$unsigned_apk" ]]; then
-            echo "::error::Expected release APK not found at $unsigned_apk."
+            echo "::error::Could not find apksigner or zipalign in $build_tools_dir."
             exit 1
           fi
 
-          "$zipalign" -v -p 4 "$unsigned_apk" "$aligned_apk"
+          "$zipalign" -v -p 4 "$input_apk" "$aligned_apk"
           "$apksigner" sign \
             --ks "$APK_SIGNING_KEYSTORE" \
             --ks-key-alias release \
