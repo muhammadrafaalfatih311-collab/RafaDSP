@@ -20,6 +20,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,16 +70,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
@@ -89,8 +99,10 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.max
 import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val Background = Color(0xFF08090E)
@@ -442,15 +454,54 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                             }
                         }
                     }
-                    ControlSlider("Bass Boost", profile.bassBoost.toFloat(), 0f..1000f, "%d".format(profile.bassBoost)) {
-                        applyAndSave(profile.copy(presetName = "Custom", bassBoost = it.toInt()))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        ControlKnob(
+                            label = "Bass Boost",
+                            value = profile.bassBoost.toFloat(),
+                            range = 0f..1000f,
+                            defaultValue = 0f,
+                            display = "%d".format(profile.bassBoost),
+                            accentColor = Cyan,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            applyAndSave(profile.copy(presetName = "Custom", bassBoost = it.roundToInt()))
+                        }
+                        ControlKnob(
+                            label = "Limiter",
+                            value = profile.limiterThreshold,
+                            range = -24f..0f,
+                            defaultValue = -1f,
+                            display = "%.1f dB".format(profile.limiterThreshold),
+                            accentColor = Magenta,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            applyAndSave(profile.copy(limiterThreshold = it))
+                        }
+                        ControlKnob(
+                            label = "Pre-Amp",
+                            value = profile.preAmpGain,
+                            range = -12f..12f,
+                            defaultValue = 0f,
+                            display = "%+.1f dB".format(profile.preAmpGain),
+                            accentColor = Purple,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            applyAndSave(profile.copy(preAmpGain = it))
+                        }
                     }
-                    ControlSlider("Limiter Threshold", profile.limiterThreshold, -24f..0f, "%.1f dB".format(profile.limiterThreshold)) {
-                        applyAndSave(profile.copy(limiterThreshold = it))
-                    }
-                    ControlSlider("Pre-Amp Gain", profile.preAmpGain, -12f..12f, "%+.1f dB".format(profile.preAmpGain)) {
-                        applyAndSave(profile.copy(preAmpGain = it))
-                    }
+                    Text(
+                        "Geser knob atas/bawah · Ketuk 2× untuk reset",
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color.Gray,
+                        fontSize = 9.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Text(
                     "Output processing capability depends on Android device and vendor audio policy.",
@@ -725,13 +776,195 @@ private fun NeonChoice(label: String, selected: Boolean, modifier: Modifier = Mo
 }
 
 @Composable
-private fun ControlSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, display: String, onChange: (Float) -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(display, color = Magenta, fontSize = 12.sp, maxLines = 1, softWrap = false)
+private fun ControlKnob(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    defaultValue: Float,
+    display: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    onChange: (Float) -> Unit,
+) {
+    val span = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
+    val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
+    val isBipolar = range.start < 0f && range.endInclusive > 0f
+    val zeroFraction = ((0f - range.start) / span).coerceIn(0f, 1f)
+    val currentValue by rememberUpdatedState(value)
+    val currentOnChange by rememberUpdatedState(onChange)
+    var isDragging by remember { mutableStateOf(false) }
+    val sensitivityPx = with(LocalDensity.current) { 180.dp.toPx() }
+
+    Column(
+        modifier = modifier
+            .padding(horizontal = 2.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$label, $display"
+                progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(range.start, range.endInclusive), range)
+                setProgress { target ->
+                    currentOnChange(target.coerceIn(range.start, range.endInclusive))
+                    true
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(82.dp)
+                .pointerInput(range, defaultValue) {
+                    detectTapGestures(
+                        onDoubleTap = { currentOnChange(defaultValue.coerceIn(range.start, range.endInclusive)) },
+                    )
+                }
+                .pointerInput(range, sensitivityPx) {
+                    var dragValue = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = {
+                            isDragging = true
+                            dragValue = currentValue.coerceIn(range.start, range.endInclusive)
+                        },
+                        onDragEnd = { isDragging = false },
+                        onDragCancel = { isDragging = false },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            val delta = (-dragAmount / sensitivityPx) * span
+                            dragValue = (dragValue + delta).coerceIn(range.start, range.endInclusive)
+                            currentOnChange(dragValue)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val strokeWidth = 5.dp.toPx()
+                val arcInset = 9.dp.toPx()
+                val arcDiameter = size.minDimension - arcInset * 2f
+                val arcTopLeft = Offset(
+                    (size.width - arcDiameter) / 2f,
+                    (size.height - arcDiameter) / 2f,
+                )
+                val arcSize = Size(arcDiameter, arcDiameter)
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val startAngle = 135f
+                val sweepTotal = 270f
+
+                // Outer tick marks
+                val tickOuter = size.minDimension / 2f - 1.dp.toPx()
+                val tickInner = size.minDimension / 2f - 4.dp.toPx()
+                val tickCount = 11
+                for (i in 0 until tickCount) {
+                    val t = i.toFloat() / (tickCount - 1)
+                    val rad = (startAngle + t * sweepTotal) * (PI / 180.0)
+                    val cosA = cos(rad).toFloat()
+                    val sinA = sin(rad).toFloat()
+                    val lit = if (isBipolar) {
+                        val minF = minOf(fraction, zeroFraction)
+                        val maxF = maxOf(fraction, zeroFraction)
+                        t in (minF - 0.01f)..(maxF + 0.01f)
+                    } else {
+                        t <= fraction + 0.01f
+                    }
+                    drawLine(
+                        color = if (lit) accentColor.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.2f),
+                        start = Offset(center.x + cosA * tickInner, center.y + sinA * tickInner),
+                        end = Offset(center.x + cosA * tickOuter, center.y + sinA * tickOuter),
+                        strokeWidth = if (i == 0 || i == tickCount - 1 || (isBipolar && i == tickCount / 2)) 2.dp.toPx() else 1.2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                // Background track arc
+                drawArc(
+                    color = Color.White.copy(alpha = 0.14f),
+                    startAngle = startAngle,
+                    sweepAngle = sweepTotal,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                )
+
+                // Active value arc (with soft glow)
+                val activeStart = if (isBipolar) startAngle + zeroFraction * sweepTotal else startAngle
+                val activeSweep = if (isBipolar) (fraction - zeroFraction) * sweepTotal else fraction * sweepTotal
+                if (activeSweep != 0f) {
+                    drawArc(
+                        color = accentColor.copy(alpha = if (isDragging) 0.4f else 0.22f),
+                        startAngle = activeStart,
+                        sweepAngle = activeSweep,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth + 5.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                    drawArc(
+                        color = accentColor,
+                        startAngle = activeStart,
+                        sweepAngle = activeSweep,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                    )
+                }
+
+                // Metallic dial cap
+                val capRadius = arcDiameter / 2f - 7.dp.toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF283044), Color(0xFF121622), Color(0xFF0A0C12)),
+                        center = Offset(center.x - capRadius * 0.22f, center.y - capRadius * 0.25f),
+                        radius = capRadius * 1.4f,
+                    ),
+                    radius = capRadius,
+                    center = center,
+                )
+                drawCircle(
+                    color = accentColor.copy(alpha = if (isDragging) 0.9f else 0.42f),
+                    radius = capRadius,
+                    center = center,
+                    style = Stroke(width = if (isDragging) 1.6.dp.toPx() else 1.dp.toPx()),
+                )
+
+                // Indicator pointer line + dot
+                val pointerRad = (startAngle + fraction * sweepTotal) * (PI / 180.0)
+                val pCos = cos(pointerRad).toFloat()
+                val pSin = sin(pointerRad).toFloat()
+                drawLine(
+                    color = accentColor,
+                    start = Offset(center.x + pCos * capRadius * 0.3f, center.y + pSin * capRadius * 0.3f),
+                    end = Offset(center.x + pCos * capRadius * 0.78f, center.y + pSin * capRadius * 0.78f),
+                    strokeWidth = 2.6.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 1.8.dp.toPx(),
+                    center = Offset(center.x + pCos * capRadius * 0.78f, center.y + pSin * capRadius * 0.78f),
+                )
+            }
         }
-        Slider(value = value, onValueChange = onChange, valueRange = range)
+        Text(
+            display,
+            color = accentColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            label.uppercase(),
+            color = Color.LightGray,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
