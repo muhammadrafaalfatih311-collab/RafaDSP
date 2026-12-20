@@ -4,6 +4,8 @@ package com.rafa.audiodsp
 
 import android.Manifest
 import android.content.Context
+import android.content.SharedPreferences
+import android.os.Build
 import android.os.Bundle
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -55,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -156,6 +159,22 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
     val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         recordPermission = it
     }
+    val hasNotificationPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+    var notificationPermission by remember { mutableStateOf(hasNotificationPermission) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationPermission = it
+    }
+    LaunchedEffect(masterOn) {
+        if (
+            masterOn &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !notificationPermission
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     var pendingExportJson by remember { mutableStateOf("") }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
@@ -200,6 +219,20 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
         manager.start()
         onDispose {
             manager.stop()
+        }
+    }
+
+    DisposableEffect(context) {
+        val preferences = context.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { sharedPreferences, key ->
+            if (key == "master_enabled") {
+                masterOn = sharedPreferences.getBoolean(key, false)
+                engine.setEnabled(masterOn)
+            }
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        onDispose {
+            preferences.unregisterOnSharedPreferenceChangeListener(listener)
         }
     }
 
@@ -276,7 +309,8 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
 
                 SectionCard("OUTPUT PROFILE · ${activeOutput.label.uppercase()}") {
                     Text(
-                        "$activeDevice · ${engine.backendLabel}",
+                        "$activeDevice · ${engine.backendLabel}" +
+                            (engine.lastApplyError?.let { " · Penerapan gagal: $it" } ?: ""),
                         color = Color.LightGray,
                         fontSize = 12.sp,
                         maxLines = 1,
