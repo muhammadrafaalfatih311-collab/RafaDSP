@@ -1,0 +1,500 @@
+package com.rafa.audiodsp
+
+import android.Manifest
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.withFrameNanos
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import android.content.pm.PackageManager
+import android.net.Uri
+import kotlinx.coroutines.launch
+import kotlin.math.max
+
+private val Background = Color(0xFF08090E)
+private val Card = Color(0xFF121520)
+private val Cyan = Color(0xFF00F3FF)
+private val Magenta = Color(0xFFFF007F)
+private val Purple = Color(0xFFB537F2)
+private val Green = Color(0xFF39FF14)
+private val Frequencies = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+private val PresetGains = mapOf(
+    "Flat" to List(10) { 0f },
+    "Bass Boost" to listOf(5f, 4f, 3f, 1f, 0f, 0f, 0f, 0f, 0f, 0f),
+    "Vocal Clear" to listOf(-2f, -1f, 0f, 1f, 2f, 3f, 2f, 1f, 0f, -1f),
+    "Cinema" to listOf(4f, 3f, 2f, 0f, -1f, -1f, 0f, 2f, 3f, 4f),
+    "Club" to listOf(4f, 3f, 1f, 0f, 0f, 0f, 1f, 2f, 3f, 2f),
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        DspRuntime.engine.initialize()
+        val dspEnabled = getSharedPreferences("audio_profiles", Context.MODE_PRIVATE)
+            .getBoolean("master_enabled", false)
+        DspRuntime.engine.setEnabled(dspEnabled)
+        if (dspEnabled) DspForegroundService.start(this, "Output Audio")
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = Cyan,
+                secondary = Magenta,
+                background = Background,
+                surface = Card,
+                onBackground = Color.White,
+                onSurface = Color.White,
+            )) {
+                Surface(modifier = Modifier.fillMaxSize(), color = Background) {
+                    DspHomeScreen(DspRuntime.engine)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DspHomeScreen(engine: DspAudioEngine) {
+    val context = LocalContext.current
+    val manager = remember { AudioDeviceProfileManager(context) }
+    var activeDevice by remember { mutableStateOf(manager.activeDeviceName) }
+    var activeOutput by remember { mutableStateOf(manager.activeProfile) }
+    var autoSwitch by remember { mutableStateOf(manager.autoSwitchEnabled) }
+    var profile by remember { mutableStateOf(manager.load()) }
+    var masterOn by remember {
+        mutableStateOf(context.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE)
+            .getBoolean("master_enabled", false))
+    }
+    var frame by remember { mutableStateOf(VisualizerFrame()) }
+    var visualizerRunning by remember { mutableStateOf(false) }
+    var visualizerError by remember { mutableStateOf(false) }
+    var visualizerMode by remember { mutableStateOf("Spectrum") }
+    var showAbout by remember { mutableStateOf(false) }
+    var showExport by remember { mutableStateOf(false) }
+    var showImportError by remember { mutableStateOf<String?>(null) }
+    var animationTick by remember { mutableIntStateOf(0) }
+    val visualizer = remember { AudioVisualizerEngine { frame = it } }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val snackbar = androidx.compose.material3.rememberSnackbarHostState()
+    val scope = rememberCoroutineScope()
+    val hasRecordPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
+    var recordPermission by remember { mutableStateOf(hasRecordPermission) }
+
+    val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        recordPermission = it
+    }
+    LaunchedEffect(Unit) {
+        if (!recordPermission) recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    var pendingExportJson by remember { mutableStateOf("") }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(pendingExportJson) }
+                    ?: error("Tidak dapat menulis file.")
+            }.onSuccess { scope.launch { snackbar.showSnackbar("Profil JSON berhasil diekspor") } }
+                .onFailure { scope.launch { snackbar.showSnackbar("Ekspor gagal: ${it.message}") } }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Tidak dapat membaca file.")
+                val imported = PresetJsonManager.importProfiles(json)
+                manager.importProfiles(imported)
+                manager.load(activeOutput).also { loaded ->
+                    profile = loaded
+                    engine.applyProfile(loaded)
+                }
+            }.onSuccess { scope.launch { snackbar.showSnackbar("Profil JSON berhasil diimpor") } }
+                .onFailure { showImportError = it.message ?: "File JSON tidak valid." }
+        }
+    }
+    fun applyAndSave(next: AudioProfile) {
+        profile = next
+        manager.save(next)
+        engine.applyProfile(next)
+    }
+
+    DisposableEffect(manager) {
+        manager.onProfileChanged = { output, device ->
+            activeDevice = device
+            activeOutput = output
+            val selected = manager.load(output)
+            profile = selected
+            engine.applyProfile(selected)
+            if (masterOn) DspForegroundService.start(context, output.label)
+        }
+        manager.start()
+        onDispose {
+            manager.stop()
+            visualizer.stop()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                visualizer.stop()
+                visualizerRunning = false
+            } else if (event == Lifecycle.Event.ON_START && recordPermission && visualizerMode != "Off") {
+                visualizerRunning = visualizer.start()
+                visualizerError = !visualizerRunning
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(recordPermission) {
+        if (recordPermission && visualizerMode != "Off" && !visualizerRunning) {
+            visualizerRunning = visualizer.start()
+            visualizerError = !visualizerRunning
+        }
+    }
+
+    LaunchedEffect(visualizerRunning) {
+        if (visualizerRunning) {
+            while (true) {
+                withFrameNanos { animationTick++ }
+            }
+        }
+    }
+
+    androidx.compose.material3.Scaffold(
+        containerColor = Background,
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
+    ) { insets ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Header(
+                masterOn = masterOn,
+                deviceName = activeDevice,
+                autoSwitch = autoSwitch,
+                onMaster = { enabled ->
+                    masterOn = enabled
+                    engine.setEnabled(enabled)
+                    context.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE).edit()
+                        .putBoolean("master_enabled", enabled).apply()
+                    if (enabled) DspForegroundService.start(context, activeOutput.label)
+                    else DspForegroundService.stop(context)
+                },
+                onAutoSwitch = {
+                    autoSwitch = it
+                    manager.autoSwitchEnabled = it
+                    manager.refreshActiveDevice()
+                },
+                onExport = { showExport = true },
+                onImport = { importLauncher.launch(arrayOf("application/json", "text/json")) },
+                onAbout = { showAbout = true },
+            )
+
+            SectionCard("LIVE OUTPUT · SESSION 0") {
+                if (!recordPermission) {
+                    Text("Izin RECORD_AUDIO diperlukan oleh Visualizer sistem.", color = Color.LightGray, fontSize = 12.sp)
+                    Button(
+                        onClick = { recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Purple),
+                    ) { Text("Aktifkan Visualizer") }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Spectrum", "VU", "Off").forEach { mode ->
+                            NeonChoice(mode, selected = visualizerMode == mode) {
+                                visualizerMode = mode
+                                visualizer.stop()
+                                visualizerRunning = false
+                                if (mode != "Off") {
+                                    visualizerRunning = visualizer.start()
+                                    visualizerError = !visualizerRunning
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    when {
+                        visualizerError -> Text("Visualisasi tidak didukung atau dibatasi oleh perangkat.", color = Magenta, fontSize = 12.sp)
+                        visualizerMode == "Off" -> Text("Visualisasi nonaktif", color = Color.Gray)
+                        visualizerRunning && visualizerMode == "Spectrum" -> SpectrumCanvas(frame.spectrum, animationTick)
+                        visualizerRunning -> VuMeter(frame.rmsDb, frame.peakDb)
+                        else -> Text("Visualizer dijeda saat layar tidak aktif.", color = Color.Gray, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            SectionCard("OUTPUT PROFILE · ${activeOutput.label.uppercase()}") {
+                Text("$activeDevice · ${engine.backendLabel}", color = Color.LightGray, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Flat", "Bass Boost", "Vocal Clear", "Cinema", "Club", "Custom").forEach { preset ->
+                        NeonChoice(preset, profile.presetName.equals(preset, true)) {
+                            val gains = PresetGains[preset] ?: profile.eqBands
+                            applyAndSave(profile.copy(presetName = preset, eqBands = gains))
+                        }
+                    }
+                }
+                Text("10-BAND EQ · -12 dB / +12 dB", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    profile.eqBands.forEachIndexed { index, gain ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(42.dp)) {
+                            Text("%+.0f".format(gain), color = Cyan, fontSize = 10.sp)
+                            Box(Modifier.width(42.dp).height(150.dp), contentAlignment = Alignment.Center) {
+                                Slider(
+                                    value = gain,
+                                    onValueChange = { value ->
+                                        val updated = profile.eqBands.toMutableList().also { it[index] = value }
+                                        applyAndSave(profile.copy(presetName = "Custom", eqBands = updated))
+                                    },
+                                    valueRange = -12f..12f,
+                                    modifier = Modifier.width(150.dp).height(42.dp).rotate(-90f),
+                                )
+                            }
+                            Text(Frequencies[index], color = Color.LightGray, fontSize = 10.sp)
+                        }
+                    }
+                }
+                ControlSlider("Bass Boost", profile.bassBoost.toFloat(), 0f..1000f, "%d".format(profile.bassBoost)) {
+                    applyAndSave(profile.copy(presetName = "Custom", bassBoost = it.toInt()))
+                }
+                ControlSlider("Limiter Threshold", profile.limiterThreshold, -24f..0f, "%.1f dB".format(profile.limiterThreshold)) {
+                    applyAndSave(profile.copy(limiterThreshold = it))
+                }
+                ControlSlider("Pre-Amp Gain", profile.preAmpGain, -12f..12f, "%+.1f dB".format(profile.preAmpGain)) {
+                    applyAndSave(profile.copy(preAmpGain = it))
+                }
+            }
+            Text("Output processing capability depends on Android device and vendor audio policy.", color = Color.Gray, fontSize = 10.sp)
+        }
+    }
+
+    if (showAbout) AboutDialog { showAbout = false }
+    if (showExport) {
+        AlertDialog(
+            onDismissRequest = { showExport = false },
+            containerColor = Card,
+            title = { Text("Ekspor Profil JSON", color = Cyan) },
+            text = { Text("Pilih profil yang ingin disimpan.", color = Color.White) },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = {
+                        pendingExportJson = PresetJsonManager.exportSingle(profile)
+                        showExport = false
+                        exportLauncher.launch("rafa-audio-dsp-${profile.deviceType}.json")
+                    }) { Text("Single Profile (aktif)", color = Cyan) }
+                    TextButton(onClick = {
+                        pendingExportJson = PresetJsonManager.exportBackup(manager.allProfiles())
+                        showExport = false
+                        exportLauncher.launch("rafa-audio-dsp-backup.json")
+                    }) { Text("Full Backup (semua profil)", color = Magenta) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { showExport = false }) { Text("Batal") } },
+        )
+    }
+    showImportError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { showImportError = null },
+            containerColor = Card,
+            title = { Text("Impor gagal", color = Magenta) },
+            text = { Text(message, color = Color.White) },
+            confirmButton = { TextButton(onClick = { showImportError = null }) { Text("Tutup") } },
+        )
+    }
+}
+
+@Composable
+private fun Header(
+    masterOn: Boolean,
+    deviceName: String,
+    autoSwitch: Boolean,
+    onMaster: (Boolean) -> Unit,
+    onAutoSwitch: (Boolean) -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    onAbout: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Column {
+                Text("RAFA AUDIO DSP", color = Cyan, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Text("GLOBAL OUTPUT AUDIO PROCESSING", color = Purple, fontSize = 9.sp, letterSpacing = 1.5.sp)
+            }
+            Button(
+                onClick = { onMaster(!masterOn) },
+                colors = ButtonDefaults.buttonColors(containerColor = if (masterOn) Green else Card, contentColor = if (masterOn) Background else Color.White),
+                modifier = Modifier.border(1.dp, if (masterOn) Green else Magenta, RoundedCornerShape(24.dp)),
+            ) { Text(if (masterOn) "DSP ON" else "DSP OFF", fontWeight = FontWeight.Bold) }
+        }
+        Text("●  $deviceName", color = Green, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Auto-Switch Profile", color = Color.White, fontSize = 12.sp)
+            Switch(checked = autoSwitch, onCheckedChange = onAutoSwitch)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onExport) { Text("Export", color = Cyan) }
+            TextButton(onClick = onImport) { Text("Import", color = Magenta) }
+            TextButton(onClick = onAbout) { Text("ⓘ About", color = Purple) }
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().background(Card, RoundedCornerShape(16.dp))
+            .border(1.dp, Cyan.copy(alpha = 0.25f), RoundedCornerShape(16.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(title, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+        content()
+    }
+}
+
+@Composable
+private fun NeonChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.border(1.dp, if (selected) Cyan else Purple.copy(alpha = 0.4f), RoundedCornerShape(20.dp)),
+    ) {
+        Text(label, color = if (selected) Cyan else Color.LightGray, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun ControlSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, display: String, onChange: (Float) -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, color = Color.White, fontSize = 12.sp)
+            Text(display, color = Magenta, fontSize = 12.sp)
+        }
+        Slider(value = value, onValueChange = onChange, valueRange = range)
+    }
+}
+
+@Composable
+private fun SpectrumCanvas(bands: List<Float>, tick: Int) {
+    Canvas(Modifier.fillMaxWidth().height(150.dp).background(Color(0xFF090B12), RoundedCornerShape(10.dp))) {
+        val count = bands.size.coerceAtLeast(1)
+        val gap = 4.dp.toPx()
+        val barWidth = (size.width - gap * (count + 1)) / count
+        bands.forEachIndexed { index, value ->
+            val height = max(3.dp.toPx(), size.height * value.coerceIn(0f, 1f) * (0.96f + (tick % 4) * 0.01f))
+            val left = gap + index * (barWidth + gap)
+            drawRoundRect(
+                brush = Brush.verticalGradient(listOf(Cyan, Purple, Magenta), startY = size.height - height, endY = size.height),
+                topLeft = Offset(left, size.height - height),
+                size = androidx.compose.ui.geometry.Size(barWidth, height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VuMeter(rms: Float, peak: Float) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("RMS  %.1f dBFS     PEAK-HOLD  %.1f dBFS".format(rms, peak), color = Cyan, fontSize = 11.sp)
+        Canvas(Modifier.fillMaxWidth().height(48.dp)) {
+            val fraction = ((rms + 60f) / 60f).coerceIn(0f, 1f)
+            drawLine(Color.DarkGray, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = 12.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(
+                Brush.horizontalGradient(listOf(Cyan, Green, Magenta)),
+                Offset(0f, size.height / 2),
+                Offset(size.width * fraction, size.height / 2),
+                strokeWidth = 12.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            val peakX = size.width * ((peak + 60f) / 60f).coerceIn(0f, 1f)
+            drawLine(Color.White, Offset(peakX, 2.dp.toPx()), Offset(peakX, size.height - 2.dp.toPx()), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun AboutDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Background,
+        title = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Text("RAFA AUDIO DSP", color = Cyan, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Text("Global Output Audio Processing Engine", color = Purple, fontSize = 12.sp)
+                Text("Version ${BuildConfig.VERSION_NAME}", color = Color.LightGray, fontSize = 11.sp)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().border(1.dp, Brush.linearGradient(listOf(Cyan, Purple)), RoundedCornerShape(12.dp))
+                    .background(Card, RoundedCornerShape(12.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("CREATOR & DEVELOPER", color = Magenta, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("Created & Engineered by RAFA", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Android Native DynamicsProcessing 10-Band EQ, MBC & Limiter", color = Color.LightGray, fontSize = 12.sp)
+                Text("Output effect support is subject to Android device and vendor policy.", color = Color.Gray, fontSize = 10.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup", color = Cyan) } },
+    )
+}

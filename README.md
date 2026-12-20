@@ -1,35 +1,63 @@
-# RAFA DSP ENGINE
+# RAFA AUDIO DSP
 
-Real-time web audio DSP processor rewritten as a React + Vite + TypeScript application using the Web Audio API (`AudioWorkletProcessor` with `ScriptProcessorNode` fallback).
+[![Auto Build, Sign & Release APK](https://github.com/<GITHUB_USER>/<REPO_NAME>/actions/workflows/auto-build-apk.yml/badge.svg)](https://github.com/<GITHUB_USER>/<REPO_NAME>/actions/workflows/auto-build-apk.yml)
+[![Latest release](https://img.shields.io/github/v/release/<GITHUB_USER>/<REPO_NAME>?display_name=tag)](https://github.com/<GITHUB_USER>/<REPO_NAME>/releases/latest)
+![Android API 28+](https://img.shields.io/badge/Android-API%2028%2B-3DDC84)
+![Kotlin](https://img.shields.io/badge/language-Kotlin-7F52FF)
 
-## Included
+**Global Output Audio Processing Engine** dengan antarmuka neon gelap, 10-band EQ, profil per kategori perangkat, visualizer, dan impor/ekspor profil JSON.
 
-- 15-band peaking biquad equalizer at ISO centers (`25 Hz` to `16 kHz`, Q `1.0`, `-15` to `+15 dB`) with combined frequency response curve.
-- Stereo 3-band Linkwitz-Riley 4th-order (LR4) crossover (`120 Hz` and `4 kHz`).
-- Linked-band stereo 3-band compressor (`Low`, `Mid`, `High`) with per-band threshold (`-48` to `0 dB`) and ratio (`1:1` to `10:1`) controls, fixed attack (`10 ms`), release (`100 ms`), and makeup (`0 dB`).
-- Lookahead peak limiter ring buffer (`3 ms` lookahead, `100 ms` release, adjustable ceiling `-6.0` to `-0.1 dBFS`).
-- Live 3-band gain reduction meter (`0` to `24 dB`, polled every `33 ms`).
-- Built-in JSON presets: `Flat`, `Bass Boost`, `Vocal`, `Live PA`, and `Mastering`.
-- `1 kHz` test-tone oscillator (`-14 dBFS`) routed through the real-time DSP chain.
+## Unduh APK
 
-## Development
+Unduh APK bertanda tangan dari [GitHub Releases terbaru](https://github.com/<GITHUB_USER>/<REPO_NAME>/releases/latest). Pilih `RAFA-AUDIO-DSP-v*-signed.apk`.
 
-```bash
-npm install
-npm run dev
+> APK rilis CI menggunakan keystore sementara tanpa secrets agar workflow dapat berjalan otomatis. Tanda tangan berubah pada setiap build; saat memperbarui aplikasi dari build yang ditandatangani keystore berbeda, Android mungkin meminta Anda menghapus versi lama terlebih dahulu. Cadangkan profil JSON sebelum uninstall.
+
+## Fitur
+
+- Tema Material 3 dark dengan aksen neon Cyan, Magenta, Purple, dan Green.
+- Master DSP on/off, status output, dan auto-switch profil Speaker HP, Wired/USB, serta Bluetooth/TWS.
+- Pengaturan EQ 10-band (31 Hz–16 kHz), preset, Bass Boost, Limiter Threshold, dan Pre-Amp tersimpan per profil.
+- Visualizer spektrum 28-band dengan smoothing/decay, VU RMS/peak-hold, serta lifecycle pause.
+- Impor/ekspor profil aktif atau full backup memakai JSON dan Android Storage Access Framework.
+- Notifikasi foreground service dengan aksi cepat Enable/Disable dan Stop.
+- Dialog About dengan versi aplikasi dan kredit pembuat: **RAFA**.
+
+## Arsitektur Audio
+
+Aplikasi mencoba membuat `DynamicsProcessing` pada audio session ID `0` (Pre-EQ/Post-EQ, MBC, dan limiter), lalu mencoba fallback `Equalizer`, `BassBoost`, dan `LoudnessEnhancer` bila backend tersebut tidak tersedia. `Visualizer` juga menggunakan session ID `0`.
+
+**Batasan Android:** akses ke efek pada output mix/session `0` bergantung pada implementasi vendor, kebijakan audio, dan versi Android. Android tidak menjamin aplikasi pihak ketiga dapat memproses seluruh audio sistem; aplikasi menampilkan status kegagalan backend tanpa menghentikan UI.
+
+## Instalasi
+
+1. Unduh APK bertanda tangan dari halaman [releases/latest](https://github.com/<GITHUB_USER>/<REPO_NAME>/releases/latest).
+2. Izinkan pemasangan dari sumber yang digunakan bila Android memintanya.
+3. Jika pembaruan tidak dapat dipasang karena sertifikat build CI sementara berbeda, ekspor profil, uninstall versi lama, kemudian pasang APK baru.
+4. Izin mikrofon diminta untuk Visualizer. Menolak izin ini tidak menonaktifkan kontrol DSP.
+
+## Build Lokal
+
+Prasyarat: JDK 17 dan Android SDK Platform 34. Atur `ANDROID_HOME` atau `ANDROID_SDK_ROOT`, lalu jalankan:
+
+```sh
+./gradlew assembleDebug
 ```
 
-Open the app on port `3000`, select a preset or adjust the EQ/compressor/limiter controls, and click **Start test audio** to audition the processing chain.
+APK debug berada di `app/build/outputs/apk/debug/app-debug.apk`. Script `build-local.sh` (Linux/macOS) dan `build-local.bat` (Windows) menjalankan build tersebut.
 
-## Build & Type Check
+Untuk menghasilkan APK release unsigned:
 
-```bash
-npm run lint
-npm run build
+```sh
+./gradlew assembleRelease
 ```
 
-## Notes
+Workflow `.github/workflows/auto-build-apk.yml` membangun APK release, membuat keystore sementara, menandatangani dan memverifikasi APK, kemudian menerbitkan GitHub Release pada push ke `main`/`master` atau pemicu manual. Build lokal release tidak memerlukan keystore.
 
-- Audio runs in the browser via `public/rafa-dsp-processor.js` (`AudioWorkletProcessor`) and falls back to `ScriptProcessorNode` if AudioWorklet loading is unavailable.
-- This project demonstrates the app-owned DSP processing chain using a built-in `1 kHz` test tone rather than system-wide audio loopback.
-- Limiter lookahead changes take effect when restarting playback, matching the original engine behavior.
+## Inisialisasi Repositori
+
+Jalankan `init-github-repo.sh` atau `init-github-repo.bat` untuk membuat repositori GitHub baru dengan GitHub CLI, atau menyiapkan Git lokal bila `gh` belum tersedia.
+
+## Kredit
+
+Dibuat dan direkayasa oleh **RAFA**.

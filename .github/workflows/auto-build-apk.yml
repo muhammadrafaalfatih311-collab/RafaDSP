@@ -18,18 +18,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check Android project files
-        shell: bash
-        run: |
-          if [[ ! -x ./gradlew && ! -f ./gradlew ]]; then
-            echo "::error::Android Gradle wrapper (./gradlew) is missing; this repository does not contain a buildable Android project."
-            exit 1
-          fi
-          if [[ ! -f app/build.gradle && ! -f app/build.gradle.kts ]]; then
-            echo "::error::app/build.gradle or app/build.gradle.kts is missing; add an Android app module before building an APK."
-            exit 1
-          fi
-
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -45,10 +33,7 @@ jobs:
       - name: Read app version
         shell: bash
         run: |
-          gradle_file=app/build.gradle
-          if [[ -f app/build.gradle.kts ]]; then
-            gradle_file=app/build.gradle.kts
-          fi
+          gradle_file=app/build.gradle.kts
           python3 - "$gradle_file" >> "$GITHUB_ENV" <<'PY'
           import pathlib
           import re
@@ -87,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           unsigned_apk=app/build/outputs/apk/release/app-release-unsigned.apk
-          signed_apk="app-v${APP_VERSION}-signed.apk"
+          signed_apk="RAFA-AUDIO-DSP-v${APP_VERSION}-signed.apk"
           sdk_dir="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           build_tools_dir="$(find "$sdk_dir/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           apksigner="$build_tools_dir/apksigner"
@@ -128,6 +113,6 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.APP_VERSION }}-build.${{ github.run_number }}
-          name: Release v${{ env.APP_VERSION }} (Build #${{ github.run_number }})
+          name: RAFA AUDIO DSP v${{ env.APP_VERSION }} (Build #${{ github.run_number }})
           generate_release_notes: true
-          files: app-v${{ env.APP_VERSION }}-signed.apk
+          files: RAFA-AUDIO-DSP-v${{ env.APP_VERSION }}-signed.apk
