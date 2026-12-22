@@ -56,7 +56,6 @@ class DspAudioEngine {
                     true, // Limiter enabled to prevent clipping
                 ).build()
                 dynamics = DynamicsProcessing(0, 0, config).also {
-                    it.setEnabledAllChannelsTo(isEnabled)
                     it.enabled = isEnabled
                 }
                 _state.update { it.copy(backendLabel = "DynamicsProcessing · Pre-EQ · Bass · Limiter") }
@@ -156,7 +155,7 @@ class DspAudioEngine {
                         effect.setInputGainbyChannel(channel, profile.preAmpGain.coerceIn(-12f, 12f))
                         val limiter = effect.getLimiterByChannelIndex(channel)
                         limiter.isEnabled = true
-                        limiter.thresholdDb = profile.limiterThreshold.coerceIn(-24f, 0f)
+                        limiter.setThreshold(profile.limiterThreshold.coerceIn(-24f, 0f))
                         effect.setLimiterByChannelIndex(channel, limiter)
                     }.onFailure { recordError("Limiter/preamp ch$channel", it) }
                 }
@@ -220,7 +219,6 @@ class DspAudioEngine {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             runCatching {
                 dynamics?.let { effect ->
-                    effect.setEnabledAllChannelsTo(enabled)
                     effect.enabled = enabled
                 }
             }
