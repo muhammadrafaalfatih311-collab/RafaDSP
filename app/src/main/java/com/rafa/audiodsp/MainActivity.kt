@@ -5,17 +5,19 @@ package com.rafa.audiodsp
 import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,7 +33,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,6 +53,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -73,17 +75,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -92,14 +92,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import android.content.pm.PackageManager
-import android.net.Uri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -108,6 +110,9 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private const val PREFS_NAME = "audio_profiles"
+private const val KEY_MASTER_ENABLED = "master_enabled"
 
 private val Background = Color(0xFF08090E)
 private val Card = Color(0xFF121520)
@@ -132,23 +137,29 @@ private val PresetGains = mapOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val dspEnabled = getSharedPreferences("audio_profiles", Context.MODE_PRIVATE)
-            .getBoolean("master_enabled", false)
-        DspRuntime.engine.initialize()
-        val profileManager = AudioDeviceProfileManager(this)
-        profileManager.refreshActiveDevice()
-        DspRuntime.engine.applyProfile(profileManager.load())
-        DspRuntime.engine.setEnabled(dspEnabled)
-        if (dspEnabled) DspForegroundService.start(this, profileManager.activeProfile.label)
+        val dspEnabled = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_MASTER_ENABLED, false)
+        runCatching {
+            DspRuntime.engine.initialize()
+            val profileManager = AudioDeviceProfileManager(this)
+            profileManager.refreshActiveDevice()
+            DspRuntime.engine.applyProfile(profileManager.load())
+            DspRuntime.engine.setEnabled(dspEnabled)
+            if (dspEnabled) {
+                DspForegroundService.start(this, profileManager.activeProfile.label)
+            }
+        }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                primary = Cyan,
-                secondary = Magenta,
-                background = Background,
-                surface = Card,
-                onBackground = Color.White,
-                onSurface = Color.White,
-            )) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Cyan,
+                    secondary = Magenta,
+                    background = Background,
+                    surface = Card,
+                    onBackground = Color.White,
+                    onSurface = Color.White,
+                ),
+            ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Background) {
                     DspHomeScreen(DspRuntime.engine)
                 }
@@ -160,49 +171,69 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DspHomeScreen(engine: DspAudioEngine) {
     val context = LocalContext.current
-    val preferences = remember(context) { context.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE) }
-    val manager = remember { AudioDeviceProfileManager(context) }
+    val appContext = remember(context) { context.applicationContext }
+    val preferences = remember(appContext) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    val manager = remember(appContext) { AudioDeviceProfileManager(appContext) }
     val engineState by engine.state.collectAsStateWithLifecycle()
     val masterOn = engineState.isEnabled
+
     var activeDevice by remember { mutableStateOf(manager.activeDeviceName) }
     var activeOutput by remember { mutableStateOf(manager.activeProfile) }
     var autoSwitch by remember { mutableStateOf(manager.autoSwitchEnabled) }
     var profile by remember { mutableStateOf(manager.load()) }
+
     val currentMasterOn by rememberUpdatedState(masterOn)
     val currentActiveOutput by rememberUpdatedState(activeOutput)
+    val currentProfile by rememberUpdatedState(profile)
+
     var frame by remember { mutableStateOf(VisualizerFrame()) }
     var visualizerRunning by remember { mutableStateOf(false) }
     var visualizerError by remember { mutableStateOf(false) }
-    var visualizerMode by remember { mutableStateOf("Waveform") }
+    var visualizerMode by rememberSaveable { mutableStateOf("Waveform") }
     var showAbout by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showImportError by remember { mutableStateOf<String?>(null) }
-    val visualizer = remember { AudioVisualizerEngine { frame = it } }
+
+    val visualizer = remember { AudioVisualizerEngine { nextFrame -> frame = nextFrame } }
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val hasRecordPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-        PackageManager.PERMISSION_GRANTED
+
+    val hasRecordPermission = ContextCompat.checkSelfPermission(
+        appContext,
+        Manifest.permission.RECORD_AUDIO,
+    ) == PackageManager.PERMISSION_GRANTED
     var recordPermission by remember { mutableStateOf(hasRecordPermission) }
     var recordPermissionPromptDone by rememberSaveable { mutableStateOf(hasRecordPermission) }
 
-    val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val recordPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
         recordPermission = granted
         recordPermissionPromptDone = true
     }
+
     LaunchedEffect(Unit) {
         if (!recordPermission && !recordPermissionPromptDone) {
             recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
+
     val hasNotificationPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-        PackageManager.PERMISSION_GRANTED
+        ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
     var notificationPermission by remember { mutableStateOf(hasNotificationPermission) }
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        notificationPermission = it
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationPermission = granted
     }
-    LaunchedEffect(masterOn, recordPermissionPromptDone) {
+
+    LaunchedEffect(masterOn, recordPermissionPromptDone, notificationPermission) {
         if (
             masterOn &&
             recordPermissionPromptDone &&
@@ -214,26 +245,38 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
     }
 
     var pendingExportJson by remember { mutableStateOf("") }
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
         if (uri != null) {
             val payload = pendingExportJson
             scope.launch {
                 runCatching {
                     withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(payload) }
+                        appContext.contentResolver.openOutputStream(uri)
+                            ?.bufferedWriter(Charsets.UTF_8)
+                            ?.use { it.write(payload) }
                             ?: error("Tidak dapat menulis file.")
                     }
-                }.onSuccess { snackbar.showSnackbar("Profil JSON berhasil diekspor") }
-                    .onFailure { snackbar.showSnackbar("Ekspor gagal: ${it.message}") }
+                }.onSuccess {
+                    snackbar.showSnackbar("Profil JSON berhasil diekspor")
+                }.onFailure {
+                    snackbar.showSnackbar("Ekspor gagal: ${it.message}")
+                }
             }
         }
     }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
                 runCatching {
                     val imported = withContext(Dispatchers.IO) {
-                        val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        val json = appContext.contentResolver.openInputStream(uri)
+                            ?.bufferedReader(Charsets.UTF_8)
+                            ?.use { it.readText() }
                             ?: error("Tidak dapat membaca file.")
                         PresetJsonManager.importProfiles(json)
                     }
@@ -242,35 +285,54 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                         profile = loaded
                         engine.applyProfile(loaded)
                     }
-                }.onSuccess { snackbar.showSnackbar("Profil JSON berhasil diimpor") }
-                    .onFailure { showImportError = it.message ?: "File JSON tidak valid." }
+                }.onSuccess {
+                    snackbar.showSnackbar("Profil JSON berhasil diimpor")
+                }.onFailure {
+                    showImportError = it.message ?: "File JSON tidak valid."
+                }
             }
         }
     }
+
     fun applyAndSave(next: AudioProfile) {
         profile = next
         manager.save(next)
         engine.applyProfile(next)
     }
 
-    DisposableEffect(manager) {
+    fun startVisualizerIfAllowed() {
+        if (recordPermission && visualizerMode != "Off" && !visualizer.isRunning) {
+            val started = visualizer.start()
+            visualizerRunning = started
+            visualizerError = !started
+        } else if (visualizerMode == "Off" || !recordPermission) {
+            visualizer.stop()
+            visualizerRunning = false
+            visualizerError = false
+        }
+    }
+
+    DisposableEffect(manager, appContext) {
         manager.onProfileChanged = { output, device ->
             activeDevice = device
             activeOutput = output
             val selected = manager.load(output)
             profile = selected
             engine.applyProfile(selected)
-            if (currentMasterOn) DspForegroundService.start(context, output.label)
+            if (currentMasterOn) {
+                DspForegroundService.start(appContext, output.label)
+            }
         }
         manager.start()
         onDispose {
+            manager.onProfileChanged = null
             manager.stop()
         }
     }
 
     val preferenceListener = remember(preferences, engine) {
         SharedPreferences.OnSharedPreferenceChangeListener { sharedPreferences, key ->
-            if (key == "master_enabled") {
+            if (key == KEY_MASTER_ENABLED) {
                 val enabled = sharedPreferences.getBoolean(key, false)
                 if (engine.isEnabled != enabled) {
                     engine.setEnabled(enabled)
@@ -286,20 +348,17 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
         }
     }
 
-    fun startVisualizerIfAllowed() {
-        if (recordPermission && visualizerMode != "Off" && !visualizer.isRunning) {
-            visualizerRunning = visualizer.start()
-            visualizerError = !visualizerRunning
-        }
-    }
-
     DisposableEffect(lifecycleOwner, recordPermission, visualizerMode, visualizer) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                visualizer.stop()
-                visualizerRunning = false
-            } else if (event == Lifecycle.Event.ON_START) {
-                startVisualizerIfAllowed()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    visualizer.stop()
+                    visualizerRunning = false
+                }
+                Lifecycle.Event.ON_START -> {
+                    startVisualizerIfAllowed()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -314,22 +373,27 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
     }
 
     LaunchedEffect(masterOn, recordPermission, visualizerMode) {
-        if (masterOn && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             startVisualizerIfAllowed()
         }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenWidth = maxWidth
-        androidx.compose.material3.Scaffold(
+        Scaffold(
             containerColor = Background,
             contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
             snackbarHost = { SnackbarHost(snackbar) },
         ) { insets ->
             Column(
-                modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
-                    .statusBarsPadding().navigationBarsPadding()
-                    .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 16.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(insets)
+                    .consumeWindowInsets(insets)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Header(
@@ -337,12 +401,12 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                     deviceName = activeDevice,
                     autoSwitch = autoSwitch,
                     onMaster = { enabled ->
-                        preferences.edit().putBoolean("master_enabled", enabled).apply()
+                        preferences.edit().putBoolean(KEY_MASTER_ENABLED, enabled).apply()
                         if (enabled) {
                             val ready = engine.initialize()
-                            engine.applyProfile(profile)
+                            engine.applyProfile(currentProfile)
                             engine.setEnabled(true)
-                            DspForegroundService.start(context, activeOutput.label)
+                            DspForegroundService.start(appContext, currentActiveOutput.label)
                             if (!ready) {
                                 scope.launch {
                                     snackbar.showSnackbar("Efek audio tidak tersedia di perangkat ini")
@@ -350,12 +414,12 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                             }
                         } else {
                             engine.setEnabled(false)
-                            DspForegroundService.stop(context)
+                            DspForegroundService.stop(appContext)
                         }
                     },
-                    onAutoSwitch = {
-                        autoSwitch = it
-                        manager.autoSwitchEnabled = it
+                    onAutoSwitch = { enabled ->
+                        autoSwitch = enabled
+                        manager.autoSwitchEnabled = enabled
                         manager.refreshActiveDevice()
                     },
                     onExport = { showExport = true },
@@ -392,7 +456,7 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                     }
                     val presets = listOf(
                         "Flat", "Bass Boost", "Treble Boost", "Vocal Clear",
-                        "Rock", "Pop", "Jazz", "Classical", "Cinema", "Club", "Custom"
+                        "Rock", "Pop", "Jazz", "Classical", "Cinema", "Club", "Custom",
                     )
                     Row(
                         modifier = Modifier
@@ -404,7 +468,7 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                         presets.forEach { preset ->
                             NeonChoice(
                                 label = preset,
-                                selected = profile.presetName.equals(preset, true),
+                                selected = profile.presetName.equals(preset, ignoreCase = true),
                             ) {
                                 val gains = PresetGains[preset] ?: profile.eqBands
                                 applyAndSave(profile.copy(presetName = preset, eqBands = gains))
@@ -587,13 +651,23 @@ private fun LiveVisualizerCard(
     onRequestPermission: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().height(118.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(118.dp)
             .background(Color(0xFF0D1117), RoundedCornerShape(16.dp))
-            .border(1.dp, Brush.linearGradient(listOf(Cyan.copy(alpha = 0.75f), Purple.copy(alpha = 0.7f))), RoundedCornerShape(16.dp))
+            .border(
+                1.dp,
+                Brush.linearGradient(listOf(Cyan.copy(alpha = 0.75f), Purple.copy(alpha = 0.7f))),
+                RoundedCornerShape(16.dp),
+            )
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Text(
                 "LIVE WAVEFORM · SESSION 0",
                 modifier = Modifier.weight(1f),
@@ -627,7 +701,8 @@ private fun LiveVisualizerCard(
                 listOf("Waveform", "Spectrum", "VU", "Off").forEach { option ->
                     Text(
                         option,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
                             .background(if (mode == option) Purple.copy(alpha = 0.25f) else Color.Transparent, RoundedCornerShape(8.dp))
                             .border(1.dp, if (mode == option) Purple else Color.Gray.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
                             .clickable { onModeSelected(option) }
@@ -665,7 +740,11 @@ private fun Header(
     onAbout: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "RAFA AUDIO DSP",
@@ -725,7 +804,11 @@ private fun Header(
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Switch(checked = autoSwitch, onCheckedChange = onAutoSwitch)
+                        Switch(
+                            checked = autoSwitch,
+                            onCheckedChange = onAutoSwitch,
+                            modifier = Modifier.semantics { contentDescription = "Auto-Switch Profile" },
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -751,7 +834,11 @@ private fun Header(
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Switch(checked = autoSwitch, onCheckedChange = onAutoSwitch)
+                    Switch(
+                        checked = autoSwitch,
+                        onCheckedChange = onAutoSwitch,
+                        modifier = Modifier.semantics { contentDescription = "Auto-Switch Profile" },
+                    )
                     HeaderAction("Export", Cyan, onExport)
                     HeaderAction("Import", Magenta, onImport)
                     HeaderAction("ⓘ About", Purple, onAbout)
@@ -769,8 +856,10 @@ private fun HeaderAction(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier.clickable(role = Role.Button, onClick = onClick)
-            .height(48.dp).padding(horizontal = 4.dp),
+        modifier = modifier
+            .clickable(role = Role.Button, onClick = onClick)
+            .height(48.dp)
+            .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = color, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
@@ -780,8 +869,11 @@ private fun HeaderAction(
 @Composable
 private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth().background(Card, RoundedCornerShape(16.dp))
-            .border(1.dp, Cyan.copy(alpha = 0.25f), RoundedCornerShape(16.dp)).padding(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Card, RoundedCornerShape(16.dp))
+            .border(1.dp, Cyan.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+            .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
@@ -855,7 +947,10 @@ private fun ControlKnob(
             .padding(horizontal = 2.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = "$label, $display"
-                progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(range.start, range.endInclusive), range)
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    value.coerceIn(range.start, range.endInclusive),
+                    range,
+                )
                 setProgress { target ->
                     currentOnChange(target.coerceIn(range.start, range.endInclusive))
                     true
@@ -869,7 +964,9 @@ private fun ControlKnob(
                 .size(82.dp)
                 .pointerInput(range, defaultValue) {
                     detectTapGestures(
-                        onDoubleTap = { currentOnChange(defaultValue.coerceIn(range.start, range.endInclusive)) },
+                        onDoubleTap = {
+                            currentOnChange(defaultValue.coerceIn(range.start, range.endInclusive))
+                        },
                     )
                 }
                 .pointerInput(range, sensitivityPx) {
@@ -904,7 +1001,6 @@ private fun ControlKnob(
                 val startAngle = 135f
                 val sweepTotal = 270f
 
-                // Outer tick marks
                 val tickOuter = size.minDimension / 2f - 1.dp.toPx()
                 val tickInner = size.minDimension / 2f - 4.dp.toPx()
                 val tickCount = 11
@@ -929,7 +1025,6 @@ private fun ControlKnob(
                     )
                 }
 
-                // Background track arc
                 drawArc(
                     color = Color.White.copy(alpha = 0.14f),
                     startAngle = startAngle,
@@ -940,7 +1035,6 @@ private fun ControlKnob(
                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                 )
 
-                // Active value arc (with soft glow)
                 val activeStart = if (isBipolar) startAngle + zeroFraction * sweepTotal else startAngle
                 val activeSweep = if (isBipolar) (fraction - zeroFraction) * sweepTotal else fraction * sweepTotal
                 if (activeSweep != 0f) {
@@ -964,7 +1058,6 @@ private fun ControlKnob(
                     )
                 }
 
-                // Metallic dial cap
                 val capRadius = arcDiameter / 2f - 7.dp.toPx()
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -982,7 +1075,6 @@ private fun ControlKnob(
                     style = Stroke(width = if (isDragging) 1.6.dp.toPx() else 1.dp.toPx()),
                 )
 
-                // Indicator pointer line + dot
                 val pointerRad = (startAngle + fraction * sweepTotal) * (PI / 180.0)
                 val pCos = cos(pointerRad).toFloat()
                 val pSin = sin(pointerRad).toFloat()
@@ -1033,10 +1125,14 @@ private fun SpectrumCanvas(bands: List<Float>, modifier: Modifier = Modifier) {
             val height = max(3.dp.toPx(), size.height * value.coerceIn(0f, 1f))
             val left = gap + index * (barWidth + gap)
             drawRoundRect(
-                brush = Brush.verticalGradient(listOf(Cyan, Purple, Magenta), startY = size.height - height, endY = size.height),
+                brush = Brush.verticalGradient(
+                    listOf(Cyan, Purple, Magenta),
+                    startY = size.height - height,
+                    endY = size.height,
+                ),
                 topLeft = Offset(left, size.height - height),
-                size = androidx.compose.ui.geometry.Size(barWidth, height),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2),
+                size = Size(barWidth, height),
+                cornerRadius = CornerRadius(barWidth / 2),
             )
         }
     }
@@ -1045,10 +1141,20 @@ private fun SpectrumCanvas(bands: List<Float>, modifier: Modifier = Modifier) {
 @Composable
 private fun VuMeter(rms: Float, peak: Float, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text("RMS  %.1f dBFS     PEAK-HOLD  %.1f dBFS".format(rms, peak), color = Cyan, fontSize = 9.sp)
+        Text(
+            "RMS  %.1f dBFS     PEAK-HOLD  %.1f dBFS".format(rms, peak),
+            color = Cyan,
+            fontSize = 9.sp,
+        )
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
             val fraction = ((rms + 60f) / 60f).coerceIn(0f, 1f)
-            drawLine(Color.DarkGray, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = 12.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(
+                Color.DarkGray,
+                Offset(0f, size.height / 2),
+                Offset(size.width, size.height / 2),
+                strokeWidth = 12.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
             drawLine(
                 Brush.horizontalGradient(listOf(Cyan, Green, Magenta)),
                 Offset(0f, size.height / 2),
@@ -1057,7 +1163,13 @@ private fun VuMeter(rms: Float, peak: Float, modifier: Modifier = Modifier) {
                 cap = StrokeCap.Round,
             )
             val peakX = size.width * ((peak + 60f) / 60f).coerceIn(0f, 1f)
-            drawLine(Color.White, Offset(peakX, 2.dp.toPx()), Offset(peakX, size.height - 2.dp.toPx()), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(
+                Color.White,
+                Offset(peakX, 2.dp.toPx()),
+                Offset(peakX, size.height - 2.dp.toPx()),
+                strokeWidth = 3.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
         }
     }
 }
@@ -1072,6 +1184,9 @@ private fun WaveformCanvas(samples: List<Float>, modifier: Modifier = Modifier) 
         label = "waveform phase",
     )
     val smoothed = remember { FloatArray(65) }
+    val points = remember { FloatArray(65) }
+    val path = remember { Path() }
+
     Canvas(modifier) {
         val centerY = size.height / 2f
         drawLine(
@@ -1081,7 +1196,6 @@ private fun WaveformCanvas(samples: List<Float>, modifier: Modifier = Modifier) 
             strokeWidth = 1.dp.toPx(),
         )
 
-        val points = FloatArray(smoothed.size)
         points.indices.forEach { index ->
             val position = index.toFloat() / (points.size - 1)
             val target = if (samples.size > 1) {
@@ -1097,10 +1211,9 @@ private fun WaveformCanvas(samples: List<Float>, modifier: Modifier = Modifier) 
             points[index] = smoothed[index].coerceIn(-1f, 1f)
         }
 
-        val path = androidx.compose.ui.graphics.Path()
-        val firstX = 0f
+        path.reset()
         val firstY = centerY - points.first() * size.height * 0.42f
-        path.moveTo(firstX, firstY)
+        path.moveTo(0f, firstY)
         for (index in 1 until points.size) {
             val previousX = size.width * (index - 1) / (points.size - 1)
             val currentX = size.width * index / (points.size - 1)
@@ -1109,7 +1222,9 @@ private fun WaveformCanvas(samples: List<Float>, modifier: Modifier = Modifier) 
             val middleX = (previousX + currentX) / 2f
             path.cubicTo(middleX, previousY, middleX, currentY, currentX, currentY)
         }
-        val glow = Brush.horizontalGradient(listOf(Cyan.copy(alpha = 0.32f), Purple.copy(alpha = 0.42f), Magenta.copy(alpha = 0.32f)))
+        val glow = Brush.horizontalGradient(
+            listOf(Cyan.copy(alpha = 0.32f), Purple.copy(alpha = 0.42f), Magenta.copy(alpha = 0.32f)),
+        )
         val line = Brush.horizontalGradient(listOf(Color(0xFF00E5FF), Color(0xFFD500F9)))
         drawPath(path, glow, style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round))
         drawPath(path, line, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
@@ -1123,21 +1238,38 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         containerColor = Background,
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Text("RAFA AUDIO DSP", color = Cyan, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Text(
+                    "RAFA AUDIO DSP",
+                    color = Cyan,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 2.sp,
+                )
                 Text("Global Output Audio Processing Engine", color = Purple, fontSize = 12.sp)
                 Text("Version ${BuildConfig.VERSION_NAME}", color = Color.LightGray, fontSize = 11.sp)
             }
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().border(1.dp, Brush.linearGradient(listOf(Cyan, Purple)), RoundedCornerShape(12.dp))
-                    .background(Card, RoundedCornerShape(12.dp)).padding(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Brush.linearGradient(listOf(Cyan, Purple)), RoundedCornerShape(12.dp))
+                    .background(Card, RoundedCornerShape(12.dp))
+                    .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("CREATOR & DEVELOPER", color = Magenta, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text("Created & Engineered by RAFA", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text("Android Native DynamicsProcessing 10-Band EQ, MBC & Limiter", color = Color.LightGray, fontSize = 12.sp)
-                Text("Output effect support is subject to Android device and vendor policy.", color = Color.Gray, fontSize = 10.sp)
+                Text(
+                    "Android Native DynamicsProcessing 10-Band EQ, MBC & Limiter",
+                    color = Color.LightGray,
+                    fontSize = 12.sp,
+                )
+                Text(
+                    "Output effect support is subject to Android device and vendor policy.",
+                    color = Color.Gray,
+                    fontSize = 10.sp,
+                )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup", color = Cyan) } },
