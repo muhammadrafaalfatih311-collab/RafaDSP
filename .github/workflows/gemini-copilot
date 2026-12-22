@@ -1,0 +1,39 @@
+name: Gemini AI Copilot (Android DSP)
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  gemini-copilot:
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@gemini'))
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gemini CLI Copilot
+        uses: google-github-actions/run-gemini-cli@v0
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          prompt: |
+            Baca file GEMINI.md di root repositori sebagai panduan utama.
+            Jika ini adalah Pull Request: lakukan code review dengan fokus pada performa audio real-time C++/Oboe (hindari alokasi & lock di audio thread), stabilitas Jetpack Compose, dan potensi crash JNI.
+            Jika ini adalah komentar dengan @gemini: jawab pertanyaan, analisis error Gradle/CMake, atau terapkan perbaikan kode minimal sesuai permintaan.
