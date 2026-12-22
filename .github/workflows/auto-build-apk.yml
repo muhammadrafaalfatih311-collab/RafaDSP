@@ -11,6 +11,10 @@ on:
       - master
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -38,7 +42,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
 
   build-and-release:
     if: github.event_name != 'pull_request'
@@ -67,6 +75,7 @@ jobs:
       - name: Read app version
         shell: bash
         run: |
+          set -euo pipefail
           if [[ -f app/build.gradle.kts ]]; then
             gradle_file=app/build.gradle.kts
           elif [[ -f app/build.gradle ]]; then
@@ -81,7 +90,7 @@ jobs:
           import re
           import sys
 
-          text = pathlib.Path(sys.argv[1]).read_text()
+          text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 
           def read_value(pattern, name):
               match = re.search(pattern, text, re.MULTILINE)
@@ -107,6 +116,7 @@ jobs:
       - name: Build release APK
         shell: bash
         run: |
+          set -euo pipefail
           chmod +x ./gradlew
           ./gradlew assembleRelease -PciUnsignedRelease=true
 
@@ -114,11 +124,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          keystore="$RUNNER_TEMP/temp-release.jks"
+          keystore="$RUNNER_TEMP/temp-release.p12"
           store_password="$(openssl rand -hex 24)"
           echo "::add-mask::$store_password"
-          echo "APK_SIGNING_KEYSTORE=$keystore" >> "$GITHUB_ENV"
-          echo "APK_SIGNING_PASSWORD=$store_password" >> "$GITHUB_ENV"
+          {
+            echo "APK_SIGNING_KEYSTORE=$keystore"
+            echo "APK_SIGNING_PASSWORD=$store_password"
+          } >> "$GITHUB_ENV"
           keytool -genkeypair -v \
             -keystore "$keystore" \
             -storetype PKCS12 \
@@ -139,7 +151,7 @@ jobs:
           build_tools_dir="$(find "$sdk_dir/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           apksigner="$build_tools_dir/apksigner"
           zipalign="$build_tools_dir/zipalign"
-          trap 'rm -f "$APK_SIGNING_KEYSTORE"' EXIT
+          trap 'rm -f "${APK_SIGNING_KEYSTORE:-}"' EXIT
 
           if [[ -f app/build/outputs/apk/release/app-release-unsigned.apk ]]; then
             input_apk=app/build/outputs/apk/release/app-release-unsigned.apk
@@ -151,9 +163,11 @@ jobs:
             exit 1
           fi
 
-          aligned_apk=app/build/outputs/apk/release/app-release-aligned.apk
-          signed_apk=app/build/outputs/apk/release/app-release-signed.apk
-          release_asset="RAFA-AUDIO-DSP-v${APP_VERSION}-signed.apk"
+          out_dir="$RUNNER_TEMP/signed-apk"
+          mkdir -p "$out_dir"
+          aligned_apk="$out_dir/app-release-aligned.apk"
+          signed_apk="$out_dir/app-release-signed.apk"
+          release_asset="$PWD/RAFA-AUDIO-DSP-v${APP_VERSION}-signed.apk"
 
           if [[ ! -x "$apksigner" || ! -x "$zipalign" ]]; then
             echo "::error::Could not find apksigner or zipalign in $build_tools_dir."
