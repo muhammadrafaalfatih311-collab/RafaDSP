@@ -1,28 +1,43 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
-val ciUnsignedRelease = providers.gradleProperty("ciUnsignedRelease").orNull == "true"
+val ciUnsignedReleaseProvider = providers.gradleProperty("ciUnsignedRelease").map { it == "true" }.orElse(false)
+val allowDebugReleaseSigningProvider = providers.gradleProperty("allowDebugReleaseSigning").map { it == "true" }.orElse(false)
+
+val releaseStoreFileProvider = providers.environmentVariable("RAFA_RELEASE_STORE_FILE")
+val releaseStorePasswordProvider = providers.environmentVariable("RAFA_RELEASE_STORE_PASSWORD")
+val releaseKeyAliasProvider = providers.environmentVariable("RAFA_RELEASE_KEY_ALIAS")
+val releaseKeyPasswordProvider = providers.environmentVariable("RAFA_RELEASE_KEY_PASSWORD")
+
+val releaseStoreFile = releaseStoreFileProvider.orNull?.trim().orEmpty()
+val releaseStorePassword = releaseStorePasswordProvider.orNull.orEmpty()
+val releaseKeyAlias = releaseKeyAliasProvider.orNull.orEmpty()
+val releaseKeyPassword = releaseKeyPasswordProvider.orNull.orEmpty()
+
+val resolvedStoreFile: File? = releaseStoreFile.takeIf { it.isNotEmpty() }?.let { raw ->
+    val candidate = File(raw)
+    if (candidate.isAbsolute) candidate else layout.projectDirectory.file(raw).asFile
+}
+
+val hasReleaseSigning =
+    resolvedStoreFile != null &&
+        resolvedStoreFile.exists() &&
+        releaseStorePassword.isNotEmpty() &&
+        releaseKeyAlias.isNotEmpty() &&
+        releaseKeyPassword.isNotEmpty()
 
 android {
     namespace = "com.rafa.audiodsp"
     compileSdk = 34
 
     signingConfigs {
-        val releaseStoreFile = System.getenv("RAFA_RELEASE_STORE_FILE")
-        val releaseStorePassword = System.getenv("RAFA_RELEASE_STORE_PASSWORD")
-        val releaseKeyAlias = System.getenv("RAFA_RELEASE_KEY_ALIAS")
-        val releaseKeyPassword = System.getenv("RAFA_RELEASE_KEY_PASSWORD")
-
-        if (
-            !releaseStoreFile.isNullOrBlank() &&
-            !releaseStorePassword.isNullOrBlank() &&
-            !releaseKeyAlias.isNullOrBlank() &&
-            !releaseKeyPassword.isNullOrBlank()
-        ) {
+        if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(releaseStoreFile)
+                storeFile = resolvedStoreFile
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
@@ -41,10 +56,13 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = if (ciUnsignedRelease) {
-                null
-            } else {
-                signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            val ciUnsignedRelease = ciUnsignedReleaseProvider.get()
+            val allowDebugReleaseSigning = allowDebugReleaseSigningProvider.get()
+            signingConfig = when {
+                ciUnsignedRelease -> null
+                hasReleaseSigning -> signingConfigs.getByName("release")
+                allowDebugReleaseSigning -> signingConfigs.getByName("debug")
+                else -> null
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
