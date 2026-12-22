@@ -1,0 +1,38 @@
+name: Gemini CLI PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - main
+      - master
+
+concurrency:
+  group: gemini-pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gemini CLI PR review
+        uses: google-github-actions/run-gemini-cli@v1
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          prompt: |
+            Review perubahan di pull request ini untuk proyek Android RAFA AUDIO DSP (com.rafa.audiodsp, Kotlin, Jetpack Compose, Gradle).
+            Fokus pada:
+            1. Null safety, thread safety, dan lifecycle/callback cleanup (AudioDeviceCallback, DynamicsProcessing).
+            2. Kompatibilitas API level audiofx serta sanitasi NaN/Infinity dan batas nilai pada preset JSON.
+            3. Potensi regresi build Gradle atau GitHub Actions workflow.
+            Sajikan temuan secara ringkas, terurut berdasarkan tingkat keparahan, beserta saran perbaikan konkret.
