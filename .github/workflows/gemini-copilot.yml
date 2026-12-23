@@ -5,9 +5,16 @@ on:
     types: [opened, synchronize]
   issue_comment:
     types: [created]
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: 'Instruksi tambahan atau tugas spesifik untuk Gemini (opsional)'
+        required: false
+        type: string
+        default: 'Lakukan review kode menyeluruh pada repositori ini dengan fokus pada performa audio real-time C++/Oboe, stabilitas Jetpack Compose, dan potensi crash JNI.'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -20,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     if: |
       github.event_name == 'pull_request' ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@gemini'))
     steps:
       - name: Checkout repository
@@ -37,3 +45,4 @@ jobs:
             Baca file GEMINI.md di root repositori sebagai panduan utama.
             Jika ini adalah Pull Request: lakukan code review dengan fokus pada performa audio real-time C++/Oboe (hindari alokasi & lock di audio thread), stabilitas Jetpack Compose, dan potensi crash JNI.
             Jika ini adalah komentar dengan @gemini: jawab pertanyaan, analisis error Gradle/CMake, atau terapkan perbaikan kode minimal sesuai permintaan.
+            Jika ini dijalankan secara manual (workflow_dispatch): ${{ github.event.inputs.prompt || 'Jalankan audit dan analisis sesuai panduan GEMINI.md.' }}
