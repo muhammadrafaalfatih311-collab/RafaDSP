@@ -96,8 +96,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
+/* CommonComponents imported via package */
+
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -437,7 +437,7 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                     onRequestPermission = { recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                 )
 
-                SectionCard("OUTPUT PROFILE · ${activeOutput.label.uppercase()}") {
+                                RackModule(title = "OUTPUT PROFILE · ${activeOutput.label.uppercase()}") {
                     Text(
                         "$activeDevice · ${engineState.backendLabel}",
                         color = Color.LightGray,
@@ -454,10 +454,7 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    val presets = listOf(
-                        "Flat", "Bass Boost", "Treble Boost", "Vocal Clear",
-                        "Rock", "Pop", "Jazz", "Classical", "Cinema", "Club", "Custom",
-                    )
+                    val presets = listOf("Flat", "Punchy Bass", "Clarity", "Bass & Clarity")
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -503,14 +500,14 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                                     Modifier.weight(1f)
                                 },
                             ) {
-                                Text(
-                                    "%+.0f".format(gain),
-                                    modifier = Modifier.fillMaxWidth(),
+                                ValueText(
+                                    text = "%+.0f".format(gain),
                                     color = Cyan,
-                                    fontSize = 9.sp,
+                                    fontSize = 9,
+                                    modifier = Modifier.fillMaxWidth(),
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
-                                    softWrap = false,
+                                    softWrap = false
                                 )
                                 BoxWithConstraints(
                                     modifier = Modifier.fillMaxWidth().height(170.dp),
@@ -532,14 +529,14 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
                                         },
                                     )
                                 }
-                                Text(
-                                    Frequencies[index],
-                                    modifier = Modifier.fillMaxWidth(),
+                                ValueText(
+                                    text = Frequencies[index],
                                     color = Color.LightGray,
-                                    fontSize = 9.sp,
+                                    fontSize = 9,
+                                    modifier = Modifier.fillMaxWidth(),
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
-                                    softWrap = false,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -640,93 +637,7 @@ private fun DspHomeScreen(engine: DspAudioEngine) {
     }
 }
 
-@Composable
-private fun LiveVisualizerCard(
-    frame: VisualizerFrame,
-    mode: String,
-    permissionGranted: Boolean,
-    visualizerRunning: Boolean,
-    visualizerError: Boolean,
-    onModeSelected: (String) -> Unit,
-    onRequestPermission: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(118.dp)
-            .background(Color(0xFF0D1117), RoundedCornerShape(16.dp))
-            .border(
-                1.dp,
-                Brush.linearGradient(listOf(Cyan.copy(alpha = 0.75f), Purple.copy(alpha = 0.7f))),
-                RoundedCornerShape(16.dp),
-            )
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                "LIVE WAVEFORM · SESSION 0",
-                modifier = Modifier.weight(1f),
-                color = Cyan,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!permissionGranted) {
-                TextButton(onClick = onRequestPermission, modifier = Modifier.height(26.dp)) {
-                    Text("Aktifkan Visualizer", color = Purple, fontSize = 10.sp, maxLines = 1, softWrap = false)
-                }
-            } else {
-                Text(
-                    when {
-                        mode == "Off" -> "OFF"
-                        visualizerError -> "IDLE"
-                        visualizerRunning -> "LIVE"
-                        else -> "PAUSED"
-                    },
-                    color = if (visualizerRunning) Green else Color.Gray,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-        if (permissionGranted) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf("Waveform", "Spectrum", "VU", "Off").forEach { option ->
-                    Text(
-                        option,
-                        modifier = Modifier
-                            .weight(1f)
-                            .background(if (mode == option) Purple.copy(alpha = 0.25f) else Color.Transparent, RoundedCornerShape(8.dp))
-                            .border(1.dp, if (mode == option) Purple else Color.Gray.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                            .clickable { onModeSelected(option) }
-                            .padding(vertical = 2.dp),
-                        color = if (mode == option) Color.White else Color.LightGray,
-                        fontSize = 9.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-        when {
-            mode == "Spectrum" && permissionGranted -> SpectrumCanvas(frame.spectrum, Modifier.fillMaxWidth().weight(1f))
-            mode == "VU" && permissionGranted -> VuMeter(frame.rmsDb, frame.peakDb, Modifier.fillMaxWidth().weight(1f))
-            mode == "Off" && permissionGranted -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text("VISUALIZER NONAKTIF", color = Color.Gray, fontSize = 9.sp)
-            }
-            else -> WaveformCanvas(frame.waveform, Modifier.fillMaxWidth().weight(1f))
-        }
-    }
-}
+/* LiveVisualizerCard moved to CommonComponents.kt */
 
 @Composable
 private fun Header(
@@ -848,272 +759,14 @@ private fun Header(
     }
 }
 
-@Composable
-private fun HeaderAction(
-    label: String,
-    color: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .clickable(role = Role.Button, onClick = onClick)
-            .height(48.dp)
-            .padding(horizontal = 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = color, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-    }
-}
+/* HeaderAction removed as it is now in CommonComponents.kt */
 
-@Composable
-private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Card, RoundedCornerShape(16.dp))
-            .border(1.dp, Cyan.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            title,
-            color = Cyan,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.2.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        content()
-    }
-}
 
-@Composable
-private fun NeonChoice(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .background(
-                color = if (selected) Cyan.copy(alpha = 0.18f) else Color.Transparent,
-                shape = RoundedCornerShape(16.dp),
-            )
-            .border(
-                width = 1.dp,
-                color = if (selected) Cyan else Purple.copy(alpha = 0.35f),
-                shape = RoundedCornerShape(16.dp),
-            )
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            color = if (selected) Cyan else Color.LightGray,
-            fontSize = 10.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-}
 
-@Composable
-private fun ControlKnob(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    defaultValue: Float,
-    display: String,
-    accentColor: Color,
-    modifier: Modifier = Modifier,
-    onChange: (Float) -> Unit,
-) {
-    val span = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
-    val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
-    val isBipolar = range.start < 0f && range.endInclusive > 0f
-    val zeroFraction = ((0f - range.start) / span).coerceIn(0f, 1f)
-    val currentValue by rememberUpdatedState(value)
-    val currentOnChange by rememberUpdatedState(onChange)
-    var isDragging by remember { mutableStateOf(false) }
-    val sensitivityPx = with(LocalDensity.current) { 180.dp.toPx() }
+/* SectionCard and NeonChoice removed as they are now in CommonComponents.kt */
 
-    Column(
-        modifier = modifier
-            .padding(horizontal = 2.dp)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "$label, $display"
-                progressBarRangeInfo = ProgressBarRangeInfo(
-                    value.coerceIn(range.start, range.endInclusive),
-                    range,
-                )
-                setProgress { target ->
-                    currentOnChange(target.coerceIn(range.start, range.endInclusive))
-                    true
-                }
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(82.dp)
-                .pointerInput(range, defaultValue) {
-                    detectTapGestures(
-                        onDoubleTap = {
-                            currentOnChange(defaultValue.coerceIn(range.start, range.endInclusive))
-                        },
-                    )
-                }
-                .pointerInput(range, sensitivityPx) {
-                    var dragValue = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = {
-                            isDragging = true
-                            dragValue = currentValue.coerceIn(range.start, range.endInclusive)
-                        },
-                        onDragEnd = { isDragging = false },
-                        onDragCancel = { isDragging = false },
-                        onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            val delta = (-dragAmount / sensitivityPx) * span
-                            dragValue = (dragValue + delta).coerceIn(range.start, range.endInclusive)
-                            currentOnChange(dragValue)
-                        },
-                    )
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val strokeWidth = 5.dp.toPx()
-                val arcInset = 9.dp.toPx()
-                val arcDiameter = size.minDimension - arcInset * 2f
-                val arcTopLeft = Offset(
-                    (size.width - arcDiameter) / 2f,
-                    (size.height - arcDiameter) / 2f,
-                )
-                val arcSize = Size(arcDiameter, arcDiameter)
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val startAngle = 135f
-                val sweepTotal = 270f
 
-                val tickOuter = size.minDimension / 2f - 1.dp.toPx()
-                val tickInner = size.minDimension / 2f - 4.dp.toPx()
-                val tickCount = 11
-                for (i in 0 until tickCount) {
-                    val t = i.toFloat() / (tickCount - 1)
-                    val rad = (startAngle + t * sweepTotal) * (PI / 180.0)
-                    val cosA = cos(rad).toFloat()
-                    val sinA = sin(rad).toFloat()
-                    val lit = if (isBipolar) {
-                        val minF = minOf(fraction, zeroFraction)
-                        val maxF = maxOf(fraction, zeroFraction)
-                        t in (minF - 0.01f)..(maxF + 0.01f)
-                    } else {
-                        t <= fraction + 0.01f
-                    }
-                    drawLine(
-                        color = if (lit) accentColor.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.2f),
-                        start = Offset(center.x + cosA * tickInner, center.y + sinA * tickInner),
-                        end = Offset(center.x + cosA * tickOuter, center.y + sinA * tickOuter),
-                        strokeWidth = if (i == 0 || i == tickCount - 1 || (isBipolar && i == tickCount / 2)) 2.dp.toPx() else 1.2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-
-                drawArc(
-                    color = Color.White.copy(alpha = 0.14f),
-                    startAngle = startAngle,
-                    sweepAngle = sweepTotal,
-                    useCenter = false,
-                    topLeft = arcTopLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                )
-
-                val activeStart = if (isBipolar) startAngle + zeroFraction * sweepTotal else startAngle
-                val activeSweep = if (isBipolar) (fraction - zeroFraction) * sweepTotal else fraction * sweepTotal
-                if (activeSweep != 0f) {
-                    drawArc(
-                        color = accentColor.copy(alpha = if (isDragging) 0.4f else 0.22f),
-                        startAngle = activeStart,
-                        sweepAngle = activeSweep,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth + 5.dp.toPx(), cap = StrokeCap.Round),
-                    )
-                    drawArc(
-                        color = accentColor,
-                        startAngle = activeStart,
-                        sweepAngle = activeSweep,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                    )
-                }
-
-                val capRadius = arcDiameter / 2f - 7.dp.toPx()
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF283044), Color(0xFF121622), Color(0xFF0A0C12)),
-                        center = Offset(center.x - capRadius * 0.22f, center.y - capRadius * 0.25f),
-                        radius = capRadius * 1.4f,
-                    ),
-                    radius = capRadius,
-                    center = center,
-                )
-                drawCircle(
-                    color = accentColor.copy(alpha = if (isDragging) 0.9f else 0.42f),
-                    radius = capRadius,
-                    center = center,
-                    style = Stroke(width = if (isDragging) 1.6.dp.toPx() else 1.dp.toPx()),
-                )
-
-                val pointerRad = (startAngle + fraction * sweepTotal) * (PI / 180.0)
-                val pCos = cos(pointerRad).toFloat()
-                val pSin = sin(pointerRad).toFloat()
-                drawLine(
-                    color = accentColor,
-                    start = Offset(center.x + pCos * capRadius * 0.3f, center.y + pSin * capRadius * 0.3f),
-                    end = Offset(center.x + pCos * capRadius * 0.78f, center.y + pSin * capRadius * 0.78f),
-                    strokeWidth = 2.6.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-                drawCircle(
-                    color = Color.White,
-                    radius = 1.8.dp.toPx(),
-                    center = Offset(center.x + pCos * capRadius * 0.78f, center.y + pSin * capRadius * 0.78f),
-                )
-            }
-        }
-        Text(
-            display,
-            color = accentColor,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-        )
-        Text(
-            label.uppercase(),
-            color = Color.LightGray,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.8.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
+/* ControlKnob moved to CommonComponents.kt */
 
 @Composable
 private fun SpectrumCanvas(bands: List<Float>, modifier: Modifier = Modifier) {
