@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -29,9 +28,14 @@ fun DspHomeScreen(engine: DspAudioEngine) {
     var profile by remember { mutableStateOf(manager.load()) }
     var frame by remember { mutableStateOf(VisualizerFrame()) }
     
-    val visualizer = remember { AudioVisualizerEngine { nextFrame -> frame = nextFrame } }
     val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val hasRecordPermission = ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    
+    fun applyAndSave(next: AudioProfile) {
+        profile = next
+        manager.save(next)
+        engine.applyProfile(next)
+    }
 
     Scaffold(containerColor = Color(0xFF08090E)) { insets ->
         Column(
@@ -63,15 +67,11 @@ fun DspHomeScreen(engine: DspAudioEngine) {
 
             RackModule(title = "EQUALIZER") {
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PresetGains.keys.forEach { preset ->
+                    PresetGains.forEach { (name, gains) ->
                         NeonChoice(
-                            label = preset,
-                            selected = profile.presetName.equals(preset, ignoreCase = true),
-                            onClick = { 
-                                val gains = PresetGains[preset] ?: profile.eqBands
-                                profile = profile.copy(presetName = preset, eqBands = gains)
-                                engine.applyProfile(profile)
-                            }
+                            label = name,
+                            selected = profile.presetName.equals(name, ignoreCase = true),
+                            onClick = { applyAndSave(profile.copy(presetName = name, eqBands = gains)) }
                         )
                     }
                 }
@@ -80,12 +80,10 @@ fun DspHomeScreen(engine: DspAudioEngine) {
             RackModule(title = "DYNAMICS") {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     ControlKnob("BASS", profile.bassBoost.toFloat(), 0f..1000f, 0f, "${profile.bassBoost}", Color(0xFF00F3FF)) { 
-                        profile = profile.copy(bassBoost = it.roundToInt())
-                        engine.applyProfile(profile)
+                        applyAndSave(profile.copy(bassBoost = it.roundToInt())) 
                     }
                     ControlKnob("LIMIT", profile.limiterThreshold, -24f..0f, -1f, "%.1f dB".format(profile.limiterThreshold), Color(0xFFFF007F)) { 
-                        profile = profile.copy(limiterThreshold = it)
-                        engine.applyProfile(profile)
+                        applyAndSave(profile.copy(limiterThreshold = it)) 
                     }
                 }
             }
