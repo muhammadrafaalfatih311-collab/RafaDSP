@@ -2,10 +2,7 @@ package com.rafa.audiodsp
 
 import android.Manifest
 import android.content.Context
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -15,24 +12,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun DspHomeScreen(engine: DspAudioEngine) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
-    val preferences = remember(appContext) { appContext.getSharedPreferences("audio_profiles", Context.MODE_PRIVATE) }
     val manager = remember(appContext) { AudioDeviceProfileManager(appContext) }
     val engineState by engine.state.collectAsStateWithLifecycle()
     
-    // State management
     var masterOn by remember { mutableStateOf(engineState.isEnabled) }
     var activeDevice by remember { mutableStateOf(manager.activeDeviceName) }
     var activeOutput by remember { mutableStateOf(manager.activeProfile) }
@@ -43,7 +35,6 @@ fun DspHomeScreen(engine: DspAudioEngine) {
     
     val visualizer = remember { AudioVisualizerEngine { nextFrame -> frame = nextFrame } }
     val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-
     val hasRecordPermission = ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     Scaffold(
