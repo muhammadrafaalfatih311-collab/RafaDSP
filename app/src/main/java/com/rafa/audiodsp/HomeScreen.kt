@@ -4,12 +4,14 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -26,16 +28,11 @@ fun DspHomeScreen(engine: DspAudioEngine) {
     
     var masterOn by remember { mutableStateOf(engineState.isEnabled) }
     var profile by remember { mutableStateOf(manager.load()) }
-    var frame by remember { mutableStateOf(VisualizerFrame()) }
-    
+    var eqValues by remember { mutableStateOf(List(30) { 0f }) }
+    var masterVol by remember { mutableStateOf(0f) }
+
     val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val hasRecordPermission = ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    
-    fun applyAndSave(next: AudioProfile) {
-        profile = next
-        manager.save(next)
-        engine.applyProfile(next)
-    }
 
     Scaffold(containerColor = Color(0xFF08090E)) { insets ->
         Column(
@@ -43,8 +40,8 @@ fun DspHomeScreen(engine: DspAudioEngine) {
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Header(
                 masterOn = masterOn,
@@ -57,35 +54,42 @@ fun DspHomeScreen(engine: DspAudioEngine) {
                 onAbout = {}
             )
 
-            LiveVisualizerCard(
-                frame = frame,
-                permissionGranted = hasRecordPermission,
-                visualizerRunning = false,
-                visualizerError = false,
-                onRequestPermission = { recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-            )
+            // Konsol Mixer: L Fader | 30 Band EQ | R Fader
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .background(Color(0xFF161622), RoundedCornerShape(8.dp))
+                    .padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Fader Kiri (L)
+                ConsoleFader(masterVol, "L VOL", { masterVol = it })
+                
+                Spacer(modifier = Modifier.width(16.dp))
 
-            RackModule(title = "EQUALIZER") {
-                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PresetGains.forEach { (name, gains) ->
-                        NeonChoice(
-                            label = name,
-                            selected = profile.presetName.equals(name, ignoreCase = true),
-                            onClick = { applyAndSave(profile.copy(presetName = name, eqBands = gains)) }
+                // EQ Bank 30 Band
+                Row(modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                    repeat(30) { i ->
+                        ConsoleFader(
+                            value = eqValues[i],
+                            label = Frequencies.getOrElse(i % 10) { "x" },
+                            onValueChange = { newValue ->
+                                val newList = eqValues.toMutableList()
+                                newList[i] = newValue
+                                eqValues = newList
+                                // Map 30 band ke 10 band DSP engine
+                                val mappedGains = List(10) { b -> newList.subList(b*3, (b*3)+3).average().toFloat() }
+                                engine.applyPreset(mappedGains)
+                            }
                         )
                     }
                 }
-            }
 
-            RackModule(title = "DYNAMICS") {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    ControlKnob("BASS", profile.bassBoost.toFloat(), 0f..1000f, 0f, "${profile.bassBoost}", Color(0xFF00F3FF)) { 
-                        applyAndSave(profile.copy(bassBoost = it.roundToInt())) 
-                    }
-                    ControlKnob("LIMIT", profile.limiterThreshold, -24f..0f, -1f, "%.1f dB".format(profile.limiterThreshold), Color(0xFFFF007F)) { 
-                        applyAndSave(profile.copy(limiterThreshold = it)) 
-                    }
-                }
+                Spacer(modifier = Modifier.width(16.dp))
+
+                // Fader Kanan (R)
+                ConsoleFader(masterVol, "R VOL", { masterVol = it })
             }
         }
     }
